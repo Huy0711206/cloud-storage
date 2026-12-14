@@ -1,13 +1,13 @@
 """One upload lifecycle for personal, team and upload-only request scopes."""
 from datetime import timedelta
-import hashlib
 import mimetypes
 import os
 from app.core.models import utcnow
 from app.features.billing.entitlements import require_feature
 from . import native_service as s
+from . import blobs
 from .access import scope_guard, scoped_node, scoped_parent, team_node_ids
-from .native_models import UploadSession, FileNode
+from .native_models import UploadSession, FileNode, StorageGarbage
 from .collaboration_models import TeamUpload, RequestUpload
 from .version_models import ReplacementUpload
 from .capacity import ensure_storage_capacity
@@ -72,7 +72,7 @@ def start_upload(db, actor, name, parent_id, size, replace_node_id=None, *, team
             target = scoped_node(db, owner, team, replace_node_id)
             if target.is_folder or target.name != name or target.parent_id != parent_id:
                 raise s.StorageError(409, "Hãy chọn đúng tệp hiện tại để thay thế; tên và thư mục phải khớp.")
-            if not target.blob_key or not s.blob_path(target.blob_key).is_file():
+            if not target.blob_key or blobs.get_store().size(target.blob_key) != target.size:
                 raise s.StorageError(503, "Bản hiện tại chưa khả dụng; chưa thể thay thế an toàn.")
         else:
             s.assert_available(db, owner.id, parent_id, name)
@@ -172,17 +172,7 @@ def finish_upload(db, actor, upload_id, *, team_id=None, request_token=None):
             raise s.StorageError(413, "Hạn mức hiện tại không đủ để hoàn tất tải lên.")
         ensure_storage_capacity(db, 0)
         path = s.upload_path(row.id)
-        destination = s.blob_path(row.id)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        source = path if path.is_file() else destination
-        if not source.is_file() or source.stat().st_size != row.size:
-            raise s.StorageError(409, "Tệp tải lên không đầy đủ.")
-        digest = hashlib.sha256()
-        with source.open("rb") as stream:
-            for block in iter(lambda:stream.read(1024*1024), b""):
-                digest.update(block)
-        if source == path:
-            os.replace(path, destination)
+        digest = blobs.get_store().publish_upload(row.id, path, row.size)
         try:
             if target:
                 from .version_service import archive_current
@@ -190,12 +180,12 @@ def finish_upload(db, actor, upload_id, *, team_id=None, request_token=None):
                 node = target
                 node.blob_key = row.id
                 node.size = row.size
-                node.sha256 = digest.hexdigest()
+                node.sha256 = digest
                 node.modified_at = utcnow()
                 node.mime_type = mimetypes.guess_type(row.name)[0] or "application/octet-stream"
             else:
                 node = FileNode(owner_id=owner.id, parent_id=row.parent_id, name=row.name, is_folder=False,
-                                size=row.size, blob_key=row.id, sha256=digest.hexdigest(),
+                                size=row.size, blob_key=row.id, sha256=digest,
                                 mime_type=mimetypes.guess_type(row.name)[0] or "application/octet-stream")
                 db.add(node)
             db.flush()
@@ -219,7 +209,8 @@ def abort_upload(db, actor, upload_id, *, team_id=None, request_token=None):
         row = _upload(db, owner, team, request, actor, upload_id, pending=False, abort=True)
         if row.state == "pending":
             row.state = "aborted"
-            s.upload_path(row.id).unlink(missing_ok=True)
-            s.blob_path(row.id).unlink(missing_ok=True)
-        db.commit()
+            db.add_all([StorageGarbage(kind="upload", object_key=row.id),
+                        StorageGarbage(kind="blob", object_key=row.id)])
+            db.commit()
+            s.collect_garbage(db)
         return {"ok":True}

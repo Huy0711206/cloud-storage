@@ -1,5 +1,23 @@
 # Tiến độ CloudBox
 
+## 29/11/2026 — Chuyển CloudBox sang Amazon S3
+
+- Kho nội dung trên AWS đã chuyển sang bucket riêng tư tại N. Virginia. Portal xác nhận S3, PostgreSQL và ổ tạm hoạt động. Cloudflare Tunnel kết nối lại và tên miền công khai trả HTTP 200.
+- Đối chiếu 336 nội dung và 335.895.533 byte giữa ổ EC2 và S3. Tất cả khớp SHA-256, gồm 8 tham chiếu phiên bản và 2 tham chiếu trong thùng rác. Lần chốt không có lượt tải dở, dữ liệu nguồn còn trên EC2 và hạn mức chung vẫn là 20 GiB.
+- EC2 dùng quyền có sẵn `LabInstanceProfile` do AWS Academy cấp. Thử ghi nhiều phần, đọc theo khoảng và xóa tệp thử bằng bản phát hành trên EC2. Kiểm tra lại toàn bộ luồng người dùng và diễn tập quay về ổ đĩa bằng môi trường thử. [Chi tiết xác minh](artifacts/qa/cloudbox-s3-2026-11-27.md)
+
+## 29/11/2026 — Kiểm thử quyền S3 trên AWS Academy
+
+- Đã xác minh dùng vai trò có sẵn của Academy để ghi và đọc tệp giả vào bucket riêng tư. Đã dọn tệp giả và tháo vai trò tạm.
+- Kiểm kê trên EC2 đủ 336 nội dung khớp SHA-256. Dữ liệu thật tiếp tục phục vụ từ ổ EC2 trong khi chờ duyệt sao chép. [Kết quả và dự toán](artifacts/qa/cloudbox-s3-2026-11-27.md)
+- Đã sao chép trước 336 nội dung sang bucket riêng và kiểm SHA-256 ở hai nơi. Lượt đối chiếu lại mất 18,696 giây. Thời gian dừng dự kiến khi chuyển chính thức là 2–5 phút.
+
+## 27/11/2026 — Chuẩn bị kho Amazon S3
+
+- Portal hỗ trợ S3 cho nội dung tệp và phiên bản theo cấu hình. Kiểm tra sức khỏe và giao diện quản trị phân biệt tình trạng S3, giới hạn dung lượng chung và ổ dùng để nhận tệp tải lên.
+- Công cụ chuyển đổi kiểm kê và so SHA-256 cho tệp cá nhân, nhóm, phiên bản và thùng rác. Diễn tập chiều quay về ổ đĩa bao gồm tệp mới tạo trên S3. Khi công cụ kiểm tra phát hiện sai lệch, giữ dữ liệu đã có để xử lý.
+- Kết quả AWS Academy, ước tính chi phí và kiểm thử nằm trong [báo cáo QA](artifacts/qa/cloudbox-s3-2026-11-27.md). Xem [quy trình chuyển kho](docs/operations/S3-MIGRATION.md) trước khi lên lịch triển khai thật.
+
 ## 24/11/2026 — Tìm tệp, thông báo, hoạt động nhóm và phát hành
 
 - Kho cá nhân có **Đã đánh dấu** cho tệp và thư mục, bộ lọc theo loại, ngày sửa, kích thước và lối mở thư mục chứa kết quả.

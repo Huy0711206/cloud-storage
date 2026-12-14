@@ -4,7 +4,8 @@ import errno
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from .access import personal_node, team_node_ids
 from .batch import BatchBody, apply_batch
 from . import share_service as sharing
 from .preview import preview_response
+from .delivery import file_response
 from .discovery import FileKind, set_favorite
 from .notifications import list_notifications, mark_read
 from .uploads import personal_upload_progress
@@ -30,6 +32,8 @@ class StorageRoute(APIRoute):
         async def wrapped(request:Request):
             try:return await handler(request)
             except s.StorageError as exc:return JSONResponse({"detail":exc.detail},status_code=exc.status,headers={"Cache-Control":"no-store"})
+            except (BotoCoreError, ClientError):
+                return JSONResponse({"detail":"Kho S3 tạm thời không khả dụng. Hãy thử lại."},status_code=503,headers={"Cache-Control":"no-store"})
             except HTTPException as exc:return JSONResponse({"detail":exc.detail},status_code=exc.status)
             except OSError as exc:
                 detail="Máy chủ không còn đủ dung lượng đĩa. Hãy liên hệ quản trị viên." if exc.errno==errno.ENOSPC else "Kho tệp tạm thời không khả dụng. Hãy thử lại hoặc liên hệ quản trị viên."
@@ -153,22 +157,20 @@ def purge(node_id:str,body:PurgeBody,db:Session=Depends(get_db),user:User=Depend
     return s.purge_node(db,user,node_id,body.confirm_id)
 
 
-def download_node(node:FileNode):
+def download_node(node:FileNode, request:Request):
     if node.is_folder:raise s.StorageError(400,"Hãy mở thư mục để tải từng tệp.")
-    p=s.blob_path(node.blob_key)
-    if not p.is_file():raise s.StorageError(503,"Tệp tạm thời không khả dụng. Hãy liên hệ quản trị viên.")
-    return FileResponse(p,filename=node.name,media_type="application/octet-stream",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'"})
+    return file_response(node,request)
 
 
 @router.get("/api/files/{node_id}/download")
-def download(node_id:str,db:Session=Depends(get_db),user:User=Depends(storage_user)):
-    return download_node(personal_node(db,user,node_id))
+def download(node_id:str,request:Request,db:Session=Depends(get_db),user:User=Depends(storage_user)):
+    return download_node(personal_node(db,user,node_id),request)
 
 
 @router.get("/api/files/{node_id}/preview")
 @router.head("/api/files/{node_id}/preview", include_in_schema=False)
-def preview(node_id: str, db: Session = Depends(get_db), user: User = Depends(storage_user)):
-    return preview_response(personal_node(db, user, node_id))
+def preview(node_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+    return preview_response(personal_node(db, user, node_id), request)
 
 
 @router.post("/api/uploads",status_code=201)
@@ -254,7 +256,7 @@ def public_share(token:str,request:Request,folder:str|None=None,offset:int=0,db:
 @router.get("/s/{token}/download/{node_id}")
 def public_download(token:str,node_id:str,request:Request,db:Session=Depends(get_db)):
     share=sharing.authorize(db,token,request.scope.get("session",{}))
-    response=download_node(s.shared_node(db,s.owned_node(db,share.owner_id,share.node_id),node_id))
+    response=download_node(s.shared_node(db,s.owned_node(db,share.owner_id,share.node_id),node_id),request)
     sharing.record(db,share.id,"download")
     return response
 

@@ -270,6 +270,8 @@ def restore_node(db: Session, user: User, node_id: str, *, team_id: str | None =
 
 def collect_garbage(db: Session, limit: int = 100) -> int:
     """Retry committed deletion jobs. Never visits the retained Nextcloud source."""
+    from .blobs import get_store
+    from botocore.exceptions import BotoCoreError, ClientError
     count=0
     for job in db.query(StorageGarbage).order_by(StorageGarbage.created_at).limit(limit).with_for_update(skip_locked=True).all():
         try:
@@ -277,9 +279,9 @@ def collect_garbage(db: Session, limit: int = 100) -> int:
             elif job.kind=="blob":
                 # Fail closed if a reference exists; a bad job must never erase live bytes.
                 if db.query(FileNode).filter_by(blob_key=job.object_key).first() or db.query(FileVersion).filter_by(blob_key=job.object_key).first():continue
-                blob_path(job.object_key).unlink(missing_ok=True)
+                get_store().delete(job.object_key)
             else:continue
-        except OSError:continue
+        except (OSError, BotoCoreError, ClientError):continue
         db.delete(job);count+=1
     db.commit()
     return count
@@ -317,13 +319,14 @@ def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_i
 
 
 def expire_uploads(db: Session, owner_id: int | None = None) -> int:
+    from .blobs import get_store
     q=db.query(UploadSession).filter(UploadSession.state=="pending", UploadSession.expires_at<=utcnow())
     if owner_id is not None:q=q.filter_by(owner_id=owner_id)
     rows=q.with_for_update().all()
     for upload in rows:
         upload.state="expired"
         upload_path(upload.id).unlink(missing_ok=True)
-        blob_path(upload.id).unlink(missing_ok=True)
+        get_store().delete(upload.id)
     db.flush()
     return len(rows)
 

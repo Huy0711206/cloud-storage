@@ -76,15 +76,15 @@ def activity(team_id: str, before: int | None = Query(None, ge=1, le=2**31-1),
 
 @router.get("/api/teams/{team_id}/files/{node_id}/preview")
 @router.head("/api/teams/{team_id}/files/{node_id}/preview", include_in_schema=False)
-def preview(team_id: str, node_id: str, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+def preview(team_id: str, node_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(storage_user)):
     team, _, _ = teams.access(db, user, team_id)
-    return preview_response(teams.scoped_node(db, team, node_id))
+    return preview_response(teams.scoped_node(db, team, node_id), request)
 
 
 @router.get('/api/teams/{team_id}/files/{node_id}/download')
-def download(team_id:str,node_id:str,db:Session=Depends(get_db),user:User=Depends(storage_user)):
+def download(team_id:str,node_id:str,request:Request,db:Session=Depends(get_db),user:User=Depends(storage_user)):
     team,_,_=teams.access(db,user,team_id)
-    return download_node(teams.scoped_node(db,team,node_id))
+    return download_node(teams.scoped_node(db,team,node_id),request)
 @router.post('/api/teams/{team_id}/uploads',status_code=201)
 def upload(team_id:str,body:UploadBody,db:Session=Depends(get_db),user:User=Depends(storage_user)):return teams.team_upload(db,user,team_id,body.name,body.parent_id,body.size,body.replace_node_id)
 

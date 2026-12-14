@@ -36,6 +36,15 @@ old_tunnel=$("${compose[@]}" ps -q tunnel)
 old_image=$(sudo -n docker inspect --format '{{.Image}}' "$old_portal")
 old_storage=$(storage_volume "$old_portal")
 [[ $old_storage == cloud-storage_cloudbox_data ]]
+# Application releases must never double as a storage migration. Compare the
+# running process with the configuration that Compose will apply on recreate.
+storage_identity='import json,os; mode=os.getenv("STORAGE_BACKEND","local"); print(json.dumps([mode,os.getenv("S3_BUCKET"),os.getenv("AWS_REGION","us-east-1")] if mode=="s3" else [mode]))'
+running_store=$(sudo -n docker exec "$old_portal" python -c "$storage_identity")
+configured_store=$("${compose[@]}" run --rm --no-deps -T --entrypoint python portal -c "$storage_identity")
+if [[ $running_store != "$configured_store" ]]; then
+    printf 'Storage destination changed. Run the verified storage cutover procedure first.\n' >&2
+    exit 1
+fi
 verify_ready
 curl -fsS --max-time 8 http://127.0.0.1:20241/ready -o /dev/null
 printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check

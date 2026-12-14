@@ -1,13 +1,14 @@
 """Serve supported files inline without relying on filename-derived metadata."""
 
-from os import SEEK_END
 import re
-from typing import BinaryIO
 
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi import Request
+from fastapi.responses import PlainTextResponse, Response
 
 from .native_models import FileNode
-from .native_service import StorageError, blob_path
+from .native_service import StorageError
+from . import blobs
+from .delivery import file_response
 
 
 TEXT_EXTENSIONS = (".txt", ".md", ".csv", ".log", ".json")
@@ -36,9 +37,7 @@ def _preview_type(prefix: bytes) -> str | None:
     return None
 
 
-def _text_preview(source: BinaryIO) -> PlainTextResponse:
-    source.seek(0)
-    data = source.read(TEXT_PREVIEW_LIMIT + 1)
+def _text_preview(data: bytes) -> PlainTextResponse:
     if len(data) > TEXT_PREVIEW_LIMIT:
         raise StorageError(413, "Tệp văn bản vượt giới hạn xem trước 256 KiB. Hãy tải tệp xuống.")
 
@@ -53,29 +52,28 @@ def _text_preview(source: BinaryIO) -> PlainTextResponse:
     return PlainTextResponse(content, headers={**PREVIEW_HEADERS, "Content-Disposition": "inline"})
 
 
-def preview_response(node: FileNode) -> Response:
+def preview_response(node: FileNode, request: Request) -> Response:
     if node.is_folder:
         raise StorageError(415, "Chỉ hỗ trợ xem trước ảnh, PDF và tệp văn bản.")
-    path = blob_path(node.blob_key)
-    try:
-        with path.open("rb") as source:
+    store = blobs.get_store()
+    size = store.size(node.blob_key)
+    if size is None or size != node.size:
+        raise StorageError(503, "Tệp tạm thời không khả dụng. Hãy liên hệ quản trị viên.")
+    if size:
+        with store.open(node.blob_key, 0, min(15, size - 1)) as source:
             media_type = _preview_type(source.read(16))
-            if not media_type and node.name.casefold().endswith(TEXT_EXTENSIONS):
-                return _text_preview(source)
-            if media_type == "application/pdf":
-                size = source.seek(0, SEEK_END)
-                source.seek(max(0, size - 1024))
-                tail = source.read(1024).rstrip(b"\x00\t\n\f\r ")
-                if not tail.endswith((b"\n%%EOF", b"\r%%EOF")):
-                    raise StorageError(415, "Tệp PDF chưa đầy đủ để xem trước. Bạn vẫn có thể tải tệp xuống.")
-    except FileNotFoundError as exc:
-        raise StorageError(503, "Tệp tạm thời không khả dụng. Hãy liên hệ quản trị viên.") from exc
+    else:
+        media_type = None
+    if not media_type and node.name.casefold().endswith(TEXT_EXTENSIONS):
+        if size > TEXT_PREVIEW_LIMIT:
+            raise StorageError(413, "Tệp văn bản vượt giới hạn xem trước 256 KiB. Hãy tải tệp xuống.")
+        with store.open(node.blob_key) as source:
+            return _text_preview(source.read(TEXT_PREVIEW_LIMIT + 1))
+    if media_type == "application/pdf":
+        with store.open(node.blob_key, max(0, size - 1024), size - 1) as source:
+            tail = source.read(1024).rstrip(b"\x00\t\n\f\r ")
+        if not tail.endswith((b"\n%%EOF", b"\r%%EOF")):
+            raise StorageError(415, "Tệp PDF chưa đầy đủ để xem trước. Bạn vẫn có thể tải tệp xuống.")
     if not media_type:
         raise StorageError(415, "Không hỗ trợ xem trước nội dung này. Bạn vẫn có thể tải tệp xuống.")
-    return FileResponse(
-        path,
-        media_type=media_type,
-        filename=node.name,
-        content_disposition_type="inline",
-        headers=PREVIEW_HEADERS,
-    )
+    return file_response(node, request, media_type=media_type, disposition="inline", headers=PREVIEW_HEADERS)

@@ -28,6 +28,8 @@ Trên EC2, Docker chạy ba **container** (dịch vụ):
 - **db:** PostgreSQL, giữ tài khoản, gói, đơn hàng và thông tin tệp.
 - **tunnel:** nối tên miền Cloudflare tới Portal.
 
+Bản AWS hiện lưu nội dung tệp và phiên bản trong bucket **Amazon S3 riêng tư**. PostgreSQL trên EC2 quản lý thông tin tệp, quyền truy cập và hạn mức. Ổ EC2 lưu phần tải lên chưa hoàn tất và dữ liệu nguồn đã giữ lại khi chuyển kho. Bản chạy trên laptop mặc định lưu trên ổ đĩa. Tổng hạn mức dùng chung vẫn là **20 GiB**. [Quy trình chuyển kho và quay lại](docs/operations/S3-MIGRATION.md)
+
 **Image** là bản đóng gói ứng dụng; **volume** là nơi giữ dữ liệu; **Compose** là cấu hình các dịch vụ. Thay container Portal không có nghĩa xóa volume.
 
 Luồng truy cập: **trình duyệt → Cloudflare → tunnel trên EC2 → CloudBox**. Laptop không nằm trong luồng này. Root `start-local.ps1/.cmd` chỉ là công cụ local, không bật hoặc triển khai website AWS.
@@ -138,7 +140,7 @@ Giá và quota hiện hành lấy từ bảng `plans`, không từ ảnh cũ. K�
 
 ## Quyền lợi gói thử nghiệm — cập nhật 09/11/2026
 
-Theo yêu cầu mới nhất của chủ dự án ngày 09/11/2026, khôi phục hạn mức cho cả tài khoản cũ: Miễn phí **5 GB**, Cơ bản **100 GB**, Tiêu chuẩn **500 GB**, Cao cấp **2 TB**. Đây là hạn mức mô phỏng; toàn hệ thống vẫn bị giới hạn tổng 20 GiB để bảo vệ ổ đĩa thật. Giữ giá tháng 0 / 39.000 / 89.000 / 199.000đ và kỳ 12 tháng thanh toán 10 tháng. Số GB hiển thị dùng hệ số 1024 như trước.
+Theo yêu cầu mới nhất của chủ dự án ngày 09/11/2026, khôi phục hạn mức cho cả tài khoản cũ: Miễn phí **5 GB**, Cơ bản **100 GB**, Tiêu chuẩn **500 GB**, Cao cấp **2 TB**. Đây là hạn mức mô phỏng; toàn hệ thống vẫn có hạn mức dùng chung 20 GiB để kiểm soát dung lượng và chi phí. Giữ giá tháng 0 / 39.000 / 89.000 / 199.000đ và kỳ 12 tháng thanh toán 10 tháng. Số GB hiển thị dùng hệ số 1024 như trước.
 
 Compose đặt `STORAGE_POOL_LIMIT_BYTES=21474836480` (20 GiB cho toàn hệ thống). Ngân sách chung tính tệp, thùng rác, nội dung phiên bản và kích thước đang giữ chỗ. Đây không phải dung lượng riêng cho từng tài khoản. Hết ngân sách hoặc gần đầy filesystem sẽ chặn dữ liệu mới, không xóa dữ liệu cũ. Quản trị xem ngân sách ở Tổng quan quản trị.
 

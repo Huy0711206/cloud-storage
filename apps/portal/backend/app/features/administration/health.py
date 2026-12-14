@@ -6,10 +6,12 @@ import shutil
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.database import SessionLocal
 from app.features.storage.capacity import MIN_FREE_BYTES, pool_usage
-from app.features.storage.native_service import storage_root
+from app.features.storage.native_service import StorageError, storage_root
+from app.features.storage.blobs import get_store
 
 
 def database_status(db: Session) -> str:
@@ -40,11 +42,23 @@ def storage_status() -> dict:
 
 
 def dependency_status(db: Session) -> dict:
-    return {"database": database_status(db), "storage": storage_status()}
+    checks = {"database": database_status(db), "storage": storage_status()}
+    backend = os.getenv("STORAGE_BACKEND", "local")
+    if backend != "local":
+        result = "unavailable"
+        try:
+            if backend == "s3" and get_store().probe():
+                result = "ok"
+        except (OSError, StorageError, BotoCoreError, ClientError):
+            pass
+        checks["objects"] = {"backend": backend, "status": result}
+    return checks
 
 
 def is_ready(checks: dict) -> bool:
-    return checks["database"] == "ok" and checks["storage"]["status"] != "unavailable"
+    return (checks["database"] == "ok"
+            and checks["storage"]["status"] != "unavailable"
+            and checks.get("objects", {}).get("status", "ok") == "ok")
 
 
 def diagnostics(db: Session) -> dict:

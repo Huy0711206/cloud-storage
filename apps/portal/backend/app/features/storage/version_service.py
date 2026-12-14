@@ -1,8 +1,6 @@
 """Owner-only native revision snapshots; retention never deletes imported data."""
 from datetime import timedelta
 import mimetypes
-import os
-import shutil
 
 from sqlalchemy.orm import Session
 
@@ -12,13 +10,13 @@ from .migration_models import FileVersion
 from .native_models import FileNode, identifier
 from .version_models import VersionPolicy
 from . import native_service as s
+from . import blobs
 from .access import scope_guard, scoped_node, team_access
 
 
 def archive_current(db: Session, user: User, node: FileNode, benefits: dict) -> FileVersion:
     """Move the current blob reference into history in the caller's transaction."""
-    if (not node.blob_key or not s.blob_path(node.blob_key).is_file()
-            or s.blob_path(node.blob_key).stat().st_size != node.size):
+    if not node.blob_key or blobs.get_store().size(node.blob_key) != node.size:
         raise s.StorageError(503, "Bản hiện tại tạm thời không khả dụng; chưa thể thay thế an toàn.")
     now = utcnow()
     version = FileVersion(owner_id=user.id, node_id=node.id, source_key="native:" + identifier(),
@@ -51,7 +49,7 @@ def lookup_version(db: Session, user: User, node_id: str, version_id: str, *, te
         available, _, _ = version_access(db, version)
         if not available:
             raise s.StorageError(410, "Phiên bản đã hết thời hạn truy cập. Dữ liệu chưa bị tự động xóa.")
-        if not s.blob_path(version.blob_key).is_file():
+        if blobs.get_store().size(version.blob_key) != version.size:
             raise s.StorageError(503, "Phiên bản tạm thời không khả dụng.")
         return version
 
@@ -88,18 +86,12 @@ def restore_version(db: Session, user: User, node_id: str, version_id: str, *, t
         if version.size > s.quota_usage(db, user)["available"]:
             raise s.StorageError(413, "Không đủ dung lượng để giữ bản hiện tại và khôi phục phiên bản.")
         from .capacity import ensure_storage_capacity
-        ensure_storage_capacity(db, version.size)
+        ensure_storage_capacity(db, version.size, storage_copy=True)
         key = identifier()
-        destination = s.blob_path(key)
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        store = blobs.get_store()
         try:
-            with s.blob_path(version.blob_key).open("rb") as source, destination.open("xb") as target:
-                created = True
-                shutil.copyfileobj(source, target, 1024 * 1024)
-                target.flush()
-                os.fsync(target.fileno())
-            if destination.stat().st_size != version.size:
-                raise s.StorageError(503, "Nội dung phiên bản không đầy đủ; chưa thay đổi bản hiện tại.")
+            store.copy(version.blob_key, key, version.size, version.sha256)
+            created = True
             archive_current(db, user, node, benefits)
             node.blob_key, node.sha256, node.size = key, version.sha256, version.size
             node.modified_at = utcnow()
@@ -117,6 +109,6 @@ def restore_version(db: Session, user: User, node_id: str, version_id: str, *, t
                     # An uncertain commit must not delete potentially live content.
                     referenced = True
                 if not referenced:
-                    destination.unlink(missing_ok=True)
+                    store.delete(key)
             raise
         return {"item": s.serialize_node(node), "usage": s.quota_usage(db, user)}

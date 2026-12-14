@@ -25,7 +25,7 @@ def pool_usage(db):
             "warning": "Hạ tầng thử nghiệm dùng ngân sách lưu trữ chung; hạn mức gói không phải dung lượng ổ đĩa đã cấp riêng." if limit else None}
 
 
-def ensure_storage_capacity(db, new_bytes):
+def ensure_storage_capacity(db, new_bytes, *, storage_copy=False):
     from .native_service import StorageError, storage_root
     # Across owners/workers, serialize capacity reservations before their transaction commits.
     if db.get_bind().dialect.name == "postgresql":
@@ -33,10 +33,13 @@ def ensure_storage_capacity(db, new_bytes):
     budget = pool_usage(db)
     if budget["pool_limit_bytes"] and budget["used_bytes"] + budget["reserved_bytes"] + new_bytes > budget["pool_limit_bytes"]:
         raise StorageError(507, "Kho CloudBox thử nghiệm đã hết ngân sách lưu trữ chung. Tệp hiện có vẫn được giữ; hãy liên hệ quản trị viên.")
+    if storage_copy and os.environ.get("STORAGE_BACKEND") == "s3":
+        # Restoring a revision in S3 copies content within the bucket, with no staging.
+        return
     root = storage_root()
     root.mkdir(parents=True, exist_ok=True)
     # df inside Docker cannot measure Windows host capacity; the explicit pool limit
     # is the host budget. This additional check protects the guest filesystem too.
     remaining = int(db.query(func.coalesce(func.sum(UploadSession.size-UploadSession.received), 0)).filter(UploadSession.state == "pending", UploadSession.expires_at > utcnow()).scalar())
     if shutil.disk_usage(root).free < new_bytes + remaining + MIN_FREE_BYTES:
-        raise StorageError(507, "Ổ lưu trữ máy chủ gần đầy. Tạm dừng tải thêm để bảo vệ dữ liệu hiện có.")
+        raise StorageError(507, "Ổ đĩa máy chủ thiếu chỗ để nhận tệp. Hãy thử tệp nhỏ hơn hoặc liên hệ quản trị viên.")

@@ -103,6 +103,14 @@ def stable(value):return uuid.uuid5(uuid.NAMESPACE_URL,'cloudbox-native:'+value)
 
 def copy_blob(source,key):
     checksum=sha(source)
+    from .blobs import get_store, S3BlobStore, sha_stream
+    store = get_store()
+    if isinstance(store, S3BlobStore):
+        store.put_file(key, source, checksum)
+        with store.open(key) as contents:
+            if sha_stream(contents) != checksum or sha(source) != checksum:
+                raise RuntimeError('Checksum/source changed during import')
+        return checksum
     target=blob_path(key)
     target.parent.mkdir(parents=True,exist_ok=True)
     if target.exists():
@@ -283,12 +291,17 @@ def migrate(source_root,admin_owner,dry_run=False):
 
 
 def verify():
+    from .blobs import get_store, sha_stream
+    store = get_store()
     report={'files_verified':0,'versions_verified':0,'bytes_verified':0}
     with SessionLocal() as db:
         for model,kind in [(FileNode,'files_verified'),(FileVersion,'versions_verified')]:
             for n in db.query(model).filter(model.blob_key.is_not(None)):
-                p=blob_path(n.blob_key)
-                if not p.is_file() or p.stat().st_size!=n.size or sha(p)!=n.sha256:raise RuntimeError('Stored blob verification failed')
+                if store.size(n.blob_key) != n.size:
+                    raise RuntimeError('Stored blob verification failed')
+                with store.open(n.blob_key) as contents:
+                    if sha_stream(contents) != n.sha256:
+                        raise RuntimeError('Stored blob verification failed')
                 report[kind]+=1;report['bytes_verified']+=n.size
     return report
 

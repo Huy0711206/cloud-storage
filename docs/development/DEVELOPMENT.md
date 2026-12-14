@@ -7,7 +7,7 @@ Source hiện hành: apps/portal/frontend (React), apps/portal/backend (FastAPI 
 Chuẩn bị Python 3.12 với các thư viện kiểm thử và Node.js 24 với pnpm 11.25.0. Từ thư mục gốc, chạy trong PowerShell.
 
 ```powershell
-python -m pip install -r apps/portal/backend/requirements.txt pytest
+python -m pip install -r apps/portal/backend/requirements-test.txt
 .\scripts\development\check.ps1
 ```
 
