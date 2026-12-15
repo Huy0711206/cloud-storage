@@ -1,0 +1,13 @@
+[Unit]
+Description=CloudBox shared upload directory
+Wants=network-online.target
+After=network-online.target
+
+[Mount]
+What=@@NFS@@:/
+Where=/mnt/cloudbox
+Type=nfs4
+Options=vers=4.1,proto=tcp,hard,nosuid,nodev,noexec,_netdev,actimeo=0,lookupcache=none
+
+[Install]
+WantedBy=remote-fs.target

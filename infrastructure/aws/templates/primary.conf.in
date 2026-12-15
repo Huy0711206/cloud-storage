@@ -1,0 +1,4 @@
+[Service]
+Environment=CLOUDBOX_PRIMARY=@@PRIMARY@@
+ExecStart=
+ExecStart=/usr/bin/python3 /usr/local/sbin/cloudbox-backup-next.py

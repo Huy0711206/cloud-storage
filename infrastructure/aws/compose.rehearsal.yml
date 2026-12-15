@@ -1,0 +1,59 @@
+name: cloudbox-rehearsal
+services:
+  primary:
+    image: postgres:16-alpine
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        echo 'echo "host replication postgres all scram-sha-256" >> "$$PGDATA/pg_hba.conf"' > /docker-entrypoint-initdb.d/repl.sh
+        exec docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_PASSWORD: ${TEST_PASSWORD:?}
+      POSTGRES_DB: portal
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, portal]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  replica:
+    image: postgres:16-alpine
+    user: postgres
+    depends_on:
+      primary:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${TEST_PASSWORD:?}
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          pg_basebackup -h primary -U postgres -D "$$PGDATA" -R -X stream
+        fi
+        chmod 700 "$$PGDATA"
+        exec postgres
+    healthcheck:
+      test: [CMD-SHELL, "psql -U postgres -Atc 'select pg_is_in_recovery()' | grep -x t"]
+      interval: 3s
+      retries: 15
+  app:
+    image: cloud-storage-portal:native
+    depends_on:
+      primary:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:${TEST_PASSWORD:?}@primary/portal
+      SECRET_KEY: ${TEST_SECRET:?}
+      STORAGE_ROOT: /data/cloudbox
+      STORAGE_BACKEND: local
+    volumes:
+      - shared:/data/cloudbox
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz').read()"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+volumes:
+  shared:
+networks:
+  default:
+    internal: true

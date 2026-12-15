@@ -1,0 +1,23 @@
+[Unit]
+Description=CloudBox behind the internal load balancer
+Requires=docker.service
+PartOf=docker.service
+BindsTo=mnt-cloudbox.mount
+After=mnt-cloudbox.mount
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/cloudbox
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=15s
+WorkingDirectory=/opt/cloudbox
+Environment=NFS_HOST=@@NFS@@
+Environment=ALB_SUBNETS=@@SUBNETS@@
+ExecStart=/bin/bash /opt/cloudbox/start-alb.sh
+ExecStop=/usr/bin/docker compose -f compose.alb.yml stop
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

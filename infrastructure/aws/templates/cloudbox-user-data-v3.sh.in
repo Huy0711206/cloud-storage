@@ -1,0 +1,158 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o Acquire::Retries=4 update -q
+apt-get -o Acquire::Retries=4 install -y --no-install-recommends docker.io docker-compose-v2 python3-boto3 nfs-common
+systemctl enable --now docker
+install -d -m 700 /opt/cloudbox/private
+cd /opt/cloudbox
+umask 077
+python3 - <<'INIT'
+import boto3,hashlib,pathlib
+boto3.setup_default_session(region_name='us-east-1')
+sha='@@SHA256@@'
+path=pathlib.Path('portal.tar.gz')
+boto3.client('s3').download_file('@@BUCKET@@','cloudbox-release/'+sha+'.gz',str(path))
+with path.open('rb') as f:
+ if hashlib.file_digest(f,'sha256').hexdigest()!=sha: raise RuntimeError('Image digest mismatch')
+env=boto3.client('ssm').get_parameter(Name='/cloudbox/scaling/portal',WithDecryption=True)['Parameter']['Value']
+pathlib.Path('private/portal.env').write_text(env)
+INIT
+docker load -i portal.tar.gz
+umask 022
+cat > compose.alb.yml <<'CBFILE'
+name: cloudbox-alb
+services:
+  portal:
+    image: cloud-storage-portal:native
+    # systemd runs the mount checks on every restart, including after a reboot.
+    restart: "no"
+    env_file:
+      - path: ./private/portal.env
+        format: raw
+    environment:
+      STORAGE_ROOT: /data/cloudbox
+      STORAGE_BACKEND: s3
+    ports:
+      - '8000:8000'
+    volumes:
+      - type: bind
+        source: /mnt/cloudbox/uploads
+        target: /data/cloudbox/uploads
+        bind:
+          create_host_path: false
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --proxy-headers, --forwarded-allow-ips, '${ALB_SUBNETS:?Set trusted ALB subnet CIDRs}', --no-access-log]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'
+CBFILE
+cat > start-alb.sh <<'CBFILE'
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mountpoint -q /mnt/cloudbox
+[[ $(findmnt -n -o FSTYPE /mnt/cloudbox) == nfs4 ]]
+[[ $(findmnt -n -o SOURCE /mnt/cloudbox) == "${NFS_HOST:?Missing NFS_HOST}:/" ]]
+mkdir -p /mnt/cloudbox/uploads
+probe=$(mktemp /mnt/cloudbox/uploads/.cloudbox-check.XXXXXXXX)
+rm -- "$probe"
+grep -Eq '^DATABASE_URL=postgresql\+psycopg2://.+@[^/]+/.+' private/portal.env || {
+  echo 'Set DATABASE_URL with postgresql+psycopg2 and the external primary host' >&2
+  exit 1
+}
+grep -Eq '^SECRET_KEY=.{32,}' private/portal.env
+grep -Eq '^S3_BUCKET=.+' private/portal.env
+grep -Eq '^AWS_REGION=.+' private/portal.env
+exec docker compose -f compose.alb.yml up --exit-code-from portal
+CBFILE
+cat > /etc/systemd/system/mnt-cloudbox.mount <<'CBFILE'
+[Unit]
+Description=CloudBox shared upload directory
+Wants=network-online.target
+After=network-online.target
+
+[Mount]
+What=@@NFS@@:/
+Where=/mnt/cloudbox
+Type=nfs4
+Options=vers=4.1,proto=tcp,hard,nosuid,nodev,noexec,_netdev,actimeo=0,lookupcache=none
+
+[Install]
+WantedBy=remote-fs.target
+CBFILE
+cat > /etc/systemd/system/cloudbox-app.service <<'CBFILE'
+[Unit]
+Description=CloudBox behind the internal load balancer
+Requires=docker.service
+PartOf=docker.service
+BindsTo=mnt-cloudbox.mount
+After=mnt-cloudbox.mount
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/cloudbox
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=15s
+WorkingDirectory=/opt/cloudbox
+Environment=NFS_HOST=@@NFS@@
+Environment=ALB_SUBNETS=@@SUBNETS@@
+ExecStart=/bin/bash /opt/cloudbox/start-alb.sh
+ExecStop=/usr/bin/docker compose -f compose.alb.yml stop
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
+CBFILE
+systemctl daemon-reload
+systemctl enable --now mnt-cloudbox.mount
+systemctl enable --now cloudbox-app.service
+set -eu
+cd /opt/cloudbox
+cat > tunnel-nginx.conf <<'EOF'
+events {}
+http {
+  access_log off;
+  resolver 127.0.0.11 valid=30s ipv6=off;
+  server {
+    listen 127.0.0.1:8000;
+    client_max_body_size 0;
+    location / {
+      set $backend @@ALB@@;
+      proxy_pass http://$backend;
+      proxy_http_version 1.1;
+      add_header X-CloudBox-Route alb-secondary always;
+      proxy_set_header Host $host;
+      proxy_set_header Connection "";
+      proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+      proxy_read_timeout 180s;
+      proxy_request_buffering off;
+      proxy_buffering off;
+    }
+  }
+}
+EOF
+docker network inspect cb-tunnel-net >/dev/null 2>&1 || docker network create cb-tunnel-net
+docker run -d --name cb-tunnel-proxy --network cb-tunnel-net --restart unless-stopped -v /opt/cloudbox/tunnel-nginx.conf:/etc/nginx/nginx.conf:ro nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+docker pull cloudflare/cloudflared:2026.10.7
+for i in $(seq 1 60); do
+ if docker exec cb-tunnel-proxy wget -qO- -T 5 http://127.0.0.1:8000/readyz; then break; fi
+ sleep 5
+done
+docker exec cb-tunnel-proxy wget -qO- -T 5 http://127.0.0.1:8000/readyz
+cd /opt/cloudbox
+python3 - <<'TOKEN'
+import boto3,os,pathlib
+os.umask(0o077)
+p=pathlib.Path('private/tunnel-token')
+p.write_text(boto3.client('ssm',region_name='us-east-1').get_parameter(Name='/cloudbox/scaling/tunnel',WithDecryption=True)['Parameter']['Value'])
+os.chown(p,1000,1000)
+TOKEN
+docker run -d --name cb-redundant-tunnel --restart unless-stopped --network container:cb-tunnel-proxy -u 1000:1000 -v /opt/cloudbox/private/tunnel-token:/run/secrets/tunnel_token:ro cloudflare/cloudflared:2026.10.7 tunnel --no-autoupdate run --token-file /run/secrets/tunnel_token

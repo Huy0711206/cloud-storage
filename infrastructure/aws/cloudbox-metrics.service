@@ -1,0 +1,8 @@
+[Unit]
+Description=CloudBox origin metrics
+After=network-online.target docker.service
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/cloudbox/private/metrics.env
+ExecStart=/usr/bin/python3 /opt/cloudbox/monitor/host_metrics.py Origin
+TimeoutStartSec=50

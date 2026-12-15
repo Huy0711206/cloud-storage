@@ -1,0 +1,30 @@
+name: cloudbox-alb
+services:
+  portal:
+    image: cloud-storage-portal:native
+    # systemd runs the mount checks on every restart, including after a reboot.
+    restart: "no"
+    env_file:
+      - path: ./private/portal.env
+        format: raw
+    environment:
+      STORAGE_ROOT: /data/cloudbox
+      STORAGE_BACKEND: s3
+    ports:
+      - '8000:8000'
+    volumes:
+      - type: bind
+        source: /mnt/cloudbox/uploads
+        target: /data/cloudbox/uploads
+        bind:
+          create_host_path: false
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --proxy-headers, --forwarded-allow-ips, '${ALB_SUBNETS:?Set trusted ALB subnet CIDRs}', --no-access-log]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'

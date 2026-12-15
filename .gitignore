@@ -14,3 +14,13 @@ __pycache__/
 
 # AWS runtime secrets must remain outside source control
 infrastructure/aws/private/
+
+# Local AWS inventory, raw probe data and deployed snapshots
+/infrastructure/aws/BAN-GIAO-AWS-2026-12-15.md
+/infrastructure/aws/KIEM-THU-AUTO-SCALING-2026-12-15.md
+/infrastructure/aws/*.csv
+/infrastructure/aws/cloudbox-user-data-v3.sh
+/infrastructure/aws/alb-nginx.conf
+/infrastructure/aws/cloudbox-app.service
+/infrastructure/aws/mnt-cloudbox.mount
+/infrastructure/aws/cloudbox-backup.service.d/primary.conf

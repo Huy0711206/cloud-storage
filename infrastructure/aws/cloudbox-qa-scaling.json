@@ -1,0 +1,539 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Isolated CloudBox QA ALB and Auto Scaling. No production references.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "SubnetA": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "SubnetB": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "InstanceProfile": {
+      "Type": "String",
+      "Default": "LabInstanceProfile"
+    },
+    "AmiId": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+    },
+    "SourceCommit": {
+      "Type": "String",
+      "Default": "c3faa61caf05a4c2690a6feefdb8792aa5c13f08",
+      "AllowedPattern": "[0-9a-f]{40}"
+    },
+    "AppMinimum": {
+      "Type": "String",
+      "Default": "1",
+      "AllowedValues": [
+        "1",
+        "2"
+      ],
+      "Description": "Set to 2 only for the two-node availability test."
+    }
+  },
+  "Rules": {
+    "DistinctSubnets": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "SubnetA"
+                  },
+                  {
+                    "Ref": "SubnetB"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Select distinct subnets in distinct Availability Zones."
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "AppGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "CloudBox QA application",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-AppGroup"
+            }
+          }
+        ]
+      }
+    },
+    "DbGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "CloudBox QA private database and test runner",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-DbGroup"
+            }
+          }
+        ]
+      }
+    },
+    "AlbGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "CloudBox QA internal ALB",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-AlbGroup"
+            }
+          }
+        ]
+      }
+    },
+    "EfsGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "CloudBox QA shared upload storage",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-EfsGroup"
+            }
+          }
+        ]
+      }
+    },
+    "AlbFromRunner": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AlbGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "DbGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 80,
+        "ToPort": 80
+      }
+    },
+    "AppFromAlb": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AppGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "AlbGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 8000,
+        "ToPort": 8000
+      }
+    },
+    "DbFromApp": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DbGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "AppGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432
+      }
+    },
+    "EfsFromApp": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EfsGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "AppGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 2049,
+        "ToPort": 2049
+      }
+    },
+    "QaBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        }
+      }
+    },
+    "QaSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "CloudBox QA only",
+        "GenerateSecretString": {
+          "PasswordLength": 48,
+          "ExcludePunctuation": true
+        }
+      }
+    },
+    "Uploads": {
+      "Type": "AWS::EFS::FileSystem",
+      "Properties": {
+        "Encrypted": true,
+        "PerformanceMode": "generalPurpose",
+        "ThroughputMode": "bursting",
+        "FileSystemTags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-uploads"
+            }
+          }
+        ]
+      }
+    },
+    "MountA": {
+      "Type": "AWS::EFS::MountTarget",
+      "Properties": {
+        "FileSystemId": {
+          "Ref": "Uploads"
+        },
+        "SubnetId": {
+          "Ref": "SubnetA"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "EfsGroup"
+          }
+        ]
+      }
+    },
+    "MountB": {
+      "Type": "AWS::EFS::MountTarget",
+      "Properties": {
+        "FileSystemId": {
+          "Ref": "Uploads"
+        },
+        "SubnetId": {
+          "Ref": "SubnetB"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "EfsGroup"
+          }
+        ]
+      }
+    },
+    "Alb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Type": "application",
+        "Scheme": "internal",
+        "Subnets": [
+          {
+            "Ref": "SubnetA"
+          },
+          {
+            "Ref": "SubnetB"
+          }
+        ],
+        "SecurityGroups": [
+          {
+            "Ref": "AlbGroup"
+          }
+        ]
+      }
+    },
+    "Targets": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "TargetType": "instance",
+        "Port": 8000,
+        "Protocol": "HTTP",
+        "HealthCheckPath": "/readyz",
+        "HealthCheckIntervalSeconds": 15,
+        "HealthyThresholdCount": 2,
+        "UnhealthyThresholdCount": 2,
+        "Matcher": {
+          "HttpCode": "200"
+        },
+        "TargetGroupAttributes": [
+          {
+            "Key": "stickiness.enabled",
+            "Value": "false"
+          },
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "60"
+          }
+        ]
+      }
+    },
+    "Listener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "Targets"
+            }
+          }
+        ],
+        "LoadBalancerArn": {
+          "Ref": "Alb"
+        },
+        "Port": 80,
+        "Protocol": "HTTP"
+      }
+    },
+    "Database": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "ImageId": {
+          "Ref": "AmiId"
+        },
+        "InstanceType": "t3.micro",
+        "IamInstanceProfile": {
+          "Ref": "InstanceProfile"
+        },
+        "MetadataOptions": {
+          "HttpEndpoint": "enabled",
+          "HttpTokens": "required",
+          "HttpPutResponseHopLimit": 2
+        },
+        "NetworkInterfaces": [
+          {
+            "DeviceIndex": 0,
+            "AssociatePublicIpAddress": true,
+            "DeleteOnTermination": true,
+            "GroupSet": [
+              {
+                "Ref": "DbGroup"
+              }
+            ],
+            "SubnetId": {
+              "Ref": "SubnetA"
+            }
+          }
+        ],
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": {
+              "VolumeSize": 20,
+              "VolumeType": "gp3",
+              "Encrypted": true,
+              "DeleteOnTermination": true
+            }
+          }
+        ],
+        "UserData": {
+          "Fn::Base64": {
+            "Fn::Sub": "#!/bin/bash\nset -euo pipefail\numask 077\nsystemctl enable --now amazon-ssm-agent\ndnf -y install docker\nsystemctl enable --now docker\nqa_password=\"$(aws secretsmanager get-secret-value --region '${AWS::Region}' --secret-id '${QaSecret}' --query SecretString --output text)\"\ntest -n \"$qa_password\"\ninstall -d -m 0700 /etc/cloudbox-qa\nprintf 'POSTGRES_USER=portal\\nPOSTGRES_DB=portal\\nPOSTGRES_PASSWORD=%s\\n' \"$qa_password\" >/etc/cloudbox-qa/db.env\ndocker volume create cloudbox-qa-db\ndocker run -d --restart unless-stopped --name cloudbox-qa-db --env-file /etc/cloudbox-qa/db.env -p 5432:5432 -v cloudbox-qa-db:/var/lib/postgresql/data postgres:16-alpine\n"
+          }
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db"
+            }
+          }
+        ],
+        "CreditSpecification": {
+          "CPUCredits": "standard"
+        }
+      }
+    },
+    "AppTemplate": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateData": {
+          "ImageId": {
+            "Ref": "AmiId"
+          },
+          "InstanceType": "t3.small",
+          "IamInstanceProfile": {
+            "Name": {
+              "Ref": "InstanceProfile"
+            }
+          },
+          "MetadataOptions": {
+            "HttpEndpoint": "enabled",
+            "HttpTokens": "required",
+            "HttpPutResponseHopLimit": 2
+          },
+          "CreditSpecification": {
+            "CpuCredits": "standard"
+          },
+          "BlockDeviceMappings": [
+            {
+              "DeviceName": "/dev/xvda",
+              "Ebs": {
+                "VolumeSize": 20,
+                "VolumeType": "gp3",
+                "Encrypted": true,
+                "DeleteOnTermination": true
+              }
+            }
+          ],
+          "NetworkInterfaces": [
+            {
+              "DeviceIndex": 0,
+              "AssociatePublicIpAddress": true,
+              "DeleteOnTermination": true,
+              "Groups": [
+                {
+                  "Ref": "AppGroup"
+                }
+              ]
+            }
+          ],
+          "UserData": {
+            "Fn::Base64": {
+              "Fn::Sub": "#!/bin/bash\nset -euo pipefail\numask 077\nsystemctl enable --now amazon-ssm-agent\ndnf -y install docker\nsystemctl enable --now docker\nqa_password=\"$(aws secretsmanager get-secret-value --region '${AWS::Region}' --secret-id '${QaSecret}' --query SecretString --output text)\"\ntest -n \"$qa_password\"\ninstall -d -m 0700 /etc/cloudbox-qa\ndnf -y install amazon-efs-utils git\nmkdir -p /mnt/cloudbox-qa\nprintf '%s:/ /mnt/cloudbox-qa efs _netdev,tls 0 0\\n' '${Uploads}' >>/etc/fstab\nfor attempt in $(seq 1 24); do\n  mount /mnt/cloudbox-qa && break\n  sleep 10\ndone\nmountpoint -q /mnt/cloudbox-qa\ninstall -d /mnt/cloudbox-qa/data\nqa_session=\"$(printf '%s' \"$qa_password\" | openssl dgst -sha256 -hmac 'cloudbox-qa-session-v1' -r | cut -d' ' -f1)\"\nqa_admin=\"$(printf '%s' \"$qa_password\" | openssl dgst -sha256 -hmac 'cloudbox-qa-admin-v1' -r | cut -d' ' -f1)\"\ncat >/etc/cloudbox-qa/portal.env <<EOF\nDATABASE_URL=postgresql+psycopg2://portal:$qa_password@${Database.PrivateIp}:5432/portal\nSECRET_KEY=$qa_session\nADMIN_EMAIL=cloudbox.qa@example.invalid\nADMIN_PASSWORD=$qa_admin\nAWS_REGION=${AWS::Region}\nBASE_URL=http://${Alb.DNSName}\nSTORAGE_BACKEND=s3\nS3_BUCKET=${QaBucket}\nSTORAGE_POOL_LIMIT_BYTES=1073741824\nEOF\ngit init -q /opt/cloudbox-qa-source\ngit -C /opt/cloudbox-qa-source fetch -q --depth=1 https://github.com/Huy0711206/cloud-storage.git '${SourceCommit}'\ngit -C /opt/cloudbox-qa-source checkout -q --detach FETCH_HEAD\ntest \"$(git -C /opt/cloudbox-qa-source rev-parse HEAD)\" = '${SourceCommit}'\ndocker build -t cloudbox-qa:source /opt/cloudbox-qa-source/apps/portal\nfor attempt in $(seq 1 30); do\n  if timeout 2 bash -c 'true > /dev/tcp/${Database.PrivateIp}/5432'; then break; fi\n  sleep 5\ndone\ncat >/etc/systemd/system/cloudbox-qa.service <<'EOF'\n[Unit]\nDescription=CloudBox QA Portal\nRequires=docker.service\nAfter=docker.service network-online.target\nRequiresMountsFor=/mnt/cloudbox-qa\n\n[Service]\nExecStartPre=/usr/bin/mountpoint -q /mnt/cloudbox-qa\nExecStartPre=-/usr/bin/docker rm -f cloudbox-qa\nExecStart=/usr/bin/docker run --name cloudbox-qa --env-file /etc/cloudbox-qa/portal.env -p 8000:8000 --mount type=bind,source=/mnt/cloudbox-qa/data,target=/data/cloudbox cloudbox-qa:source\nExecStop=/usr/bin/docker stop -t 30 cloudbox-qa\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\nEOF\nsystemctl daemon-reload\nsystemctl enable --now cloudbox-qa.service\n"
+            }
+          }
+        }
+      }
+    },
+    "AppFleet": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "Properties": {
+        "MinSize": {
+          "Ref": "AppMinimum"
+        },
+        "MaxSize": "2",
+        "DesiredCapacity": {
+          "Ref": "AppMinimum"
+        },
+        "DefaultInstanceWarmup": 180,
+        "HealthCheckType": "EC2",
+        "LaunchTemplate": {
+          "LaunchTemplateId": {
+            "Ref": "AppTemplate"
+          },
+          "Version": {
+            "Fn::GetAtt": [
+              "AppTemplate",
+              "LatestVersionNumber"
+            ]
+          }
+        },
+        "VPCZoneIdentifier": [
+          {
+            "Ref": "SubnetA"
+          },
+          {
+            "Ref": "SubnetB"
+          }
+        ],
+        "TargetGroupARNs": [
+          {
+            "Ref": "Targets"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-portal"
+            },
+            "PropagateAtLaunch": true
+          }
+        ]
+      },
+      "DependsOn": [
+        "MountA",
+        "MountB",
+        "Listener",
+        "EfsFromApp",
+        "DbFromApp",
+        "AppFromAlb",
+        "AlbFromRunner"
+      ]
+    },
+    "CpuTracking": {
+      "Type": "AWS::AutoScaling::ScalingPolicy",
+      "Properties": {
+        "AutoScalingGroupName": {
+          "Ref": "AppFleet"
+        },
+        "PolicyType": "TargetTrackingScaling",
+        "TargetTrackingConfiguration": {
+          "PredefinedMetricSpecification": {
+            "PredefinedMetricType": "ASGAverageCPUUtilization"
+          },
+          "TargetValue": 60
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "QaUrl": {
+      "Value": {
+        "Fn::Sub": "http://${Alb.DNSName}"
+      }
+    },
+    "DatabaseInstance": {
+      "Value": {
+        "Ref": "Database"
+      }
+    },
+    "QaBucketName": {
+      "Value": {
+        "Ref": "QaBucket"
+      }
+    },
+    "TargetGroupArn": {
+      "Value": {
+        "Ref": "Targets"
+      }
+    },
+    "AutoScalingGroupName": {
+      "Value": {
+        "Ref": "AppFleet"
+      }
+    }
+  }
+}

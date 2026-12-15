@@ -2,6 +2,9 @@ name: CloudBox checks
 
 on:
   pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -9,6 +12,17 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cloudbox_qa
+          POSTGRES_PASSWORD: disposable-ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cloudbox_qa"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -37,3 +51,29 @@ jobs:
         run: |
           bash -n scripts/operations/release-aws-portal.sh
           bash -n scripts/operations/s3-cutover.sh
+          for script in infrastructure/aws/*.sh; do bash -n "$script"; done
+          python -W error -m compileall -q infrastructure/aws -x '/private/'
+          python -m json.tool infrastructure/aws/cloudbox-qa-scaling.json >/dev/null
+      - name: Test concurrent operations against disposable PostgreSQL
+        working-directory: apps/portal/backend
+        env:
+          TEST_POSTGRES_URL: postgresql+psycopg2://postgres:disposable-ci@127.0.0.1/cloudbox_qa
+        run: python -m pytest -q tests/*_postgres.py
+      - name: Package tested image and checksum
+        if: github.event_name != 'pull_request'
+        run: |
+          set -eo pipefail
+          docker tag cloudbox-portal:ci cloud-storage-portal:native
+          docker save cloud-storage-portal:native | gzip -n > portal.tar.gz
+          sha256sum portal.tar.gz > portal.sha256
+          sha256sum -c portal.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: cloudbox-linux-amd64-${{ github.sha }}
+          path: |
+            portal.tar.gz
+            portal.sha256
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

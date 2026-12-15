@@ -1,0 +1,8 @@
+[Unit]
+Description=CloudBox PostgreSQL daily dump to S3
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/cloudbox-backup.py
+Restart=on-failure
+RestartSec=30min
