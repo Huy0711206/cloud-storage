@@ -1,4 +1,4 @@
-"""Immutable CloudBox contents. Upload sessions always stage on the local disk."""
+"""Immutable CloudBox contents. Storage for published objects."""
 from base64 import b64encode
 from contextlib import contextmanager
 from functools import lru_cache
@@ -119,7 +119,7 @@ class S3BlobStore:
             import boto3
             from botocore.config import Config
             client = boto3.client("s3", region_name=region, config=Config(
-                connect_timeout=3, read_timeout=60, retries={"total_max_attempts": 3, "mode": "standard"}))
+                signature_version="s3v4", connect_timeout=3, read_timeout=60, retries={"total_max_attempts": 3, "mode": "standard"}))
         self.client = client
         self.bucket = bucket
 

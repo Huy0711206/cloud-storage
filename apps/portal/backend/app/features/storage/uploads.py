@@ -5,7 +5,7 @@ import os
 from app.core.models import utcnow
 from app.features.billing.entitlements import require_feature
 from . import native_service as s
-from . import blobs
+from . import blobs, multipart
 from .access import scope_guard, scoped_node, scoped_parent, team_node_ids
 from .native_models import UploadSession, FileNode, StorageGarbage
 from .collaboration_models import TeamUpload, RequestUpload
@@ -98,10 +98,12 @@ def start_upload(db, actor, name, parent_id, size, replace_node_id=None, *, team
             if target:
                 db.add(ReplacementUpload(upload_id=row.id, node_id=target.id, expected_blob_key=target.blob_key))
             db.flush()
-            path = s.upload_path(row.id)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch(exist_ok=False)
-            created = True
+            transfer = multipart.begin(db, row)
+            if not transfer:
+                path = s.upload_path(row.id)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch(exist_ok=False)
+                created = True
             db.commit()
         except Exception:
             db.rollback()
@@ -114,7 +116,10 @@ def start_upload(db, actor, name, parent_id, size, replace_node_id=None, *, team
                 if not persisted:
                     path.unlink(missing_ok=True)
             raise
-        return {"id":row.id,"chunk_size":s.CHUNK_SIZE,"received":0,"size":size}
+        result = {"id":row.id,"chunk_size":s.CHUNK_SIZE,"received":0,"size":size}
+        if transfer and size and os.getenv("CLOUDBOX_DIRECT") == "1":
+            result["direct_part_size"] = transfer.part_size
+        return result
 
 
 def personal_upload_progress(db, actor, upload_id):
@@ -134,16 +139,20 @@ def append_chunk(db, actor, upload_id, data, offset, *, team_id=None, request_to
             raise s.StorageError(409, f"Vị trí tải lên không khớp; vị trí hiện tại: {row.received}.")
         if row.received+len(data) > row.size:
             raise s.StorageError(400, "Dữ liệu vượt kích thước đã khai báo.")
-        path = s.upload_path(row.id)
-        if not path.is_file() or path.stat().st_size < row.received:
-            raise s.StorageError(409, "Tệp tải lên chưa hoàn tất không còn hợp lệ. Hãy tải lại.")
-        # Repair bytes not acknowledged by a successful metadata commit.
-        with path.open("r+b") as stream:
-            stream.truncate(row.received)
-            stream.seek(row.received)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
+        transfer = db.get(multipart.Transfer, row.id)
+        if transfer:
+            multipart.append(db, row, transfer, data)
+        else:
+            path = s.upload_path(row.id)
+            if not path.is_file() or path.stat().st_size < row.received:
+                raise s.StorageError(409, "Tệp tải lên chưa hoàn tất không còn hợp lệ. Hãy tải lại.")
+            # Repair bytes not acknowledged by a successful metadata commit.
+            with path.open("r+b") as stream:
+                stream.truncate(row.received)
+                stream.seek(row.received)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
         row.received += len(data)
         db.commit()
         return {"received":row.received,"size":row.size}
@@ -171,8 +180,13 @@ def finish_upload(db, actor, upload_id, *, team_id=None, request_token=None):
         if usage["used"]+usage["reserved"] > usage["total"]:
             raise s.StorageError(413, "Hạn mức hiện tại không đủ để hoàn tất tải lên.")
         ensure_storage_capacity(db, 0)
-        path = s.upload_path(row.id)
-        digest = blobs.get_store().publish_upload(row.id, path, row.size)
+        transfer = db.get(multipart.Transfer, row.id)
+        if transfer:
+            digest = multipart.finish(db, row, transfer)
+            db.query(multipart.TransferPart).filter_by(session=row.id).delete()
+            db.delete(transfer)
+        else:
+            digest = blobs.get_store().publish_upload(row.id, s.upload_path(row.id), row.size)
         try:
             if target:
                 from .version_service import archive_current
@@ -214,3 +228,33 @@ def abort_upload(db, actor, upload_id, *, team_id=None, request_token=None):
             db.commit()
             s.collect_garbage(db)
         return {"ok":True}
+
+def direct_parts(db, actor, upload_id, body=None, *, team_id=None, request_token=None, inspect_only=False):
+    with scope_guard(db, actor, team_id=team_id, request_token=request_token, write=True) as (owner, team, request):
+        row = _upload(db, owner, team, request, actor, upload_id)
+        t = db.get(multipart.Transfer, row.id)
+        multipart.check(t and row.size and (t.mode == "direct" or not row.received))
+        if os.getenv("CLOUDBOX_DIRECT") != "1" and t.mode != "direct":
+            raise s.StorageError(409, "Tải trực tiếp đang tắt.")
+        if inspect_only:
+            done = [] if t.mode != "direct" else multipart.sync(db, row, t)
+            result = {"parts":done, "received":row.received, "size":row.size}
+            db.rollback()
+            return result
+        t.mode = "direct"
+        if body is None:
+            done = multipart.sync(db, row, t)
+            result = {"parts": done, "received": row.received, "size": row.size}
+        else:
+            p = multipart.part(db, row, t, body.number, body.checksum)
+            store = blobs.get_store()
+            op, args = multipart.params(store, t, p)
+            seconds = min(900, int((row.expires_at - utcnow()).total_seconds()))
+            multipart.check(seconds > 0)
+            url = store.client.generate_presigned_url(op, Params=args, ExpiresIn=seconds)
+            headers = {"x-amz-checksum-sha256": p.checksum}
+            if not t.multipart:
+                headers["If-None-Match"] = "*"
+            result = {"url": url, "headers": headers, "size": p.size}
+        db.commit()
+        return result

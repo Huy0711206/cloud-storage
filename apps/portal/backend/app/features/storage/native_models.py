@@ -64,3 +64,20 @@ class StorageGarbage(Base):
     kind: Mapped[str] = mapped_column(String(10))
     object_key: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[object] = mapped_column(DateTime, default=utcnow)
+
+class Transfer(Base):
+    __tablename__ = "storage_transfers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    multipart: Mapped[str | None] = mapped_column(String(1024))
+    part_size: Mapped[int] = mapped_column(BigInteger)
+    tail: Mapped[str | None] = mapped_column(String(180))
+    mode: Mapped[str] = mapped_column(String(12), default="backend")
+
+
+class TransferPart(Base):
+    __tablename__ = "storage_transfer_parts"
+    session: Mapped[str] = mapped_column(ForeignKey("storage_transfers.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    checksum: Mapped[str] = mapped_column(String(44))
+    etag: Mapped[str | None] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(BigInteger)

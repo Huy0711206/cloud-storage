@@ -133,7 +133,26 @@ def request_page(token:str,request:Request,db:Session=Depends(get_db)):
     script="""
 const input=document.querySelector('#files'),button=document.querySelector('#send'),status=document.querySelector('#status');
 async function call(url,method,body,extra={}){let r=await fetch(url,{method,body,credentials:'same-origin',headers:{'X-CSRF-Token':CSRF,...extra}});let j=await r.json();if(!r.ok)throw Error(j.detail||'Chưa thể gửi tệp.');return j}
-button.addEventListener('click',async()=>{button.disabled=true;let current=null;try{if(!input.files.length)throw Error('Hãy chọn tệp để gửi.');for(let file of input.files){status.textContent='Đang gửi '+file.name;let u=await call(PREFIX,'POST',JSON.stringify({name:file.name,size:file.size}),{'Content-Type':'application/json'});current=u.id;for(let offset=0;offset<file.size;offset+=u.chunk_size){await call(PREFIX+'/'+u.id,'PUT',file.slice(offset,offset+u.chunk_size),{'Upload-Offset':String(offset)})}await call(PREFIX+'/'+u.id+'/complete','POST');current=null;}status.textContent='Đã gửi thành công. Người nhận đã có tệp của bạn.';input.value=''}catch(e){if(current)await call(PREFIX+'/'+current,'DELETE').catch(()=>{});status.textContent=e.message}finally{button.disabled=false}});
+async function transfer(file,u){
+ const url=PREFIX+'/'+u.id;
+ let offset=0;
+ if(u.direct_part_size && crypto.subtle){
+  const size=u.direct_part_size;
+  for(let i=0;i<file.size;i+=size){
+   const block=file.slice(i,i+size);
+   const checksum=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',await block.arrayBuffer()))));
+   const t=await call(url+'/parts/presign','POST',JSON.stringify({number:i/size+1,checksum}),{'Content-Type':'application/json'});
+   const r=await fetch(t.url,{method:'PUT',body:block,headers:t.headers,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'}).catch(()=>null);
+   if(!r||!r.ok)break;
+   status.textContent='Đã gửi '+Math.floor(Math.min(i+size,file.size)/file.size*100)+'%';
+  }
+  offset=(await call(url+'/parts/confirm','POST')).received;
+ }
+ for(;offset<file.size;offset+=u.chunk_size){
+  await call(url,'PUT',file.slice(offset,offset+u.chunk_size),{'Upload-Offset':String(offset)});
+ }
+}
+button.addEventListener('click',async()=>{button.disabled=true;let current=null;try{if(!input.files.length)throw Error('Hãy chọn tệp để gửi.');for(let file of input.files){status.textContent='Đang gửi '+file.name;let u=await call(PREFIX,'POST',JSON.stringify({name:file.name,size:file.size}),{'Content-Type':'application/json'});current=u.id;await transfer(file,u);await call(PREFIX+'/'+u.id+'/complete','POST');current=null;}status.textContent='Đã gửi thành công. Người nhận đã có tệp của bạn.';input.value=''}catch(e){if(current)await call(PREFIX+'/'+current,'DELETE').catch(()=>{});status.textContent=e.message}finally{button.disabled=false}});
 """
     html='''<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gửi tệp · CloudBox</title><style>body{font:16px system-ui;margin:0;background:#f8fafc;color:#181b22}main{max-width:680px;margin:40px auto;padding:28px;background:white;border:1px solid #dbe0e8;border-radius:16px}button,input{font:inherit;padding:12px;max-width:100%;box-sizing:border-box}button{background:#074ce0;color:white;border:0;border-radius:8px;cursor:pointer}button:disabled{opacity:.5}p{line-height:1.6}a{color:#074ce0}</style></head><body><main><a href="/">CloudBox.</a><h1>'''+escape(row.title)+'''</h1><p>Bạn chỉ có thể gửi tệp. Bạn không có quyền xem hoặc tải dữ liệu trong kho của người nhận.</p><p>Mỗi tệp tối đa '''+str(round(row.max_file_size/1024**2))+''' MB. Liên kết hết hạn '''+escape(row.expires_at.isoformat()+'Z')+'''.</p><label for="files">Chọn tệp cần gửi</label><p><input id="files" type="file" multiple></p><button id="send" type="button">Gửi tệp</button><p id="status" role="status" aria-live="polite"></p><p>Không gửi thông tin nhạy cảm nếu bạn chưa xác nhận người nhận.</p></main><script nonce="'''+nonce+'">const PREFIX='+json.dumps(prefix)+',CSRF='+json.dumps(csrf)+';'+script+'</script></body></html>'
-    return HTMLResponse(html,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+    return HTMLResponse(html,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; connect-src 'self' https://*.s3.amazonaws.com https://*.s3.us-east-1.amazonaws.com; base-uri 'none'; frame-ancestors 'none'"})

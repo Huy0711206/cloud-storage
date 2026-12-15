@@ -1,3 +1,4 @@
+import {directUpload,openSession} from "./directUpload"
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react"
 import {ArrowLeft,Check,ChevronRight,Copy,Download,Eye,File,Folder,FolderPlus,FolderUp,Info,Link2,Loader2,MoreHorizontal,Pencil,RefreshCw,Search,Share2,Star,Trash2,Undo2,Upload,X} from "lucide-react"
 import {Button} from "@/components/ui/button"
@@ -27,7 +28,7 @@ type Action="new"|"rename"|"move"|"share"|"details"|"trash"|"purge"|"replace"|"v
 type BatchResult={id:string;status:"applied"|"covered"|"failed";message?:string}
 type BatchFailure={id:string;name:string;message:string}
 type VersionItem={id:string;name:string;size:number;created_at:string;available:boolean;restorable?:boolean;source?:string;expires_at?:string|null}
-type UploadState={name:string;percent:number;index:number;count:number}
+type UploadState={details?:string;direct?:boolean;name:string;percent:number;index:number;count:number}
 type PreviewSelection={file:FileItem;triggerId:string}
 const when=(value:string)=>new Intl.DateTimeFormat("vi-VN",{dateStyle:"short",timeStyle:"short"}).format(new Date(value))
 const message=(error:unknown)=>error instanceof Error?error.message:"Chưa thể hoàn tất thao tác. Hãy thử lại."
@@ -49,6 +50,8 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
   const [preview,setPreview]=useState<PreviewSelection|null>(null)
   const [batchSelection,setBatchSelection]=useState<Map<string,FileItem>>(()=>new Map())
   const [batchFailures,setBatchFailures]=useState<BatchFailure[]>([])
+  const pauseFlag=useRef(false)
+  const [paused,setPaused]=useState(false)
   const fileInput=useRef<HTMLInputElement>(null),folderInput=useRef<HTMLInputElement>(null),uploadControl=useRef<AbortController|null>(null),loadSequence=useRef(0)
   const moveSequence=useRef(0),detailSequence=useRef(0)
   const latestRefresh=useRef<()=>Promise<void>>(async()=>{})
@@ -226,9 +229,14 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
             destination=createdFolders.get(key)??null
           }
         }
-        const session=await storageApi<{id:string|number;chunk_size:number;received:number}>("/api/uploads",{method:"POST",body:jsonBody({name:replaceItem?.name??file.name,parent_id:destination,size:file.size,...(replaceItem?{replace_node_id:replaceItem.id}:{})}),signal:controller.signal})
+        const session=await openSession("/api/uploads",file,jsonBody({name:replaceItem?.name??file.name,parent_id:destination,size:file.size,...(replaceItem?{replace_node_id:replaceItem.id}:{})}),controller.signal)
         activeId=session.id
-        await transferPersonalUpload(file,session,{
+        pauseFlag.current=false
+        setPaused(false)
+        setUpload({name:file.name,percent:0,index:index+1,count:files.length,direct:!!session.direct_part_size})
+        if(!await directUpload("/api/uploads",file,session,controller.signal,
+          (percent,details)=>setUpload({name:file.name,percent,index:index+1,count:files.length,details,direct:true}),
+          ()=>pauseFlag.current))await transferPersonalUpload(file,session,{
           signal:controller.signal,
           request:storageApi,
           onProgress:percent=>setUpload({name:file.name,percent,index:index+1,count:files.length}),
@@ -304,7 +312,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
         {batchFailures.map(failure=><li key={failure.id}><strong>{failure.name}</strong> · {failure.message}</li>)}
       </ul>
     </Notice>}
-    {upload&&<div className="files-upload-status" role="status" aria-live="polite"><div><Upload aria-hidden/><strong>Đang tải {upload.name}</strong><span>{upload.index}/{upload.count} tệp · {upload.percent}%</span><Button variant="ghost" size="icon" aria-label="Dừng tải lên" onClick={()=>uploadControl.current?.abort()}><X aria-hidden/></Button></div><Progress value={upload.percent} aria-label={`Đang tải ${upload.name}: ${upload.percent}%`}/></div>}
+    {upload&&<div className="files-upload-status" role="status" aria-live="polite"><div><Upload aria-hidden/><strong>Đang tải {upload.name}</strong><span>{upload.index}/{upload.count} tệp · {upload.percent}% {upload.details}</span>{upload.direct&&<Button variant="ghost" onClick={()=>{pauseFlag.current=!paused;setPaused(!paused)}}>{paused?"Tiếp tục":"Tạm dừng"}</Button>}<Button variant="ghost" size="icon" aria-label="Dừng tải lên" onClick={()=>uploadControl.current?.abort()}><X aria-hidden/></Button></div><Progress value={upload.percent} aria-label={`Đang tải ${upload.name}: ${upload.percent}%`}/></div>}
     {trash&&<p className="files-policy">Tệp trong thùng rác vẫn được tính vào dung lượng. Xóa vĩnh viễn để giải phóng dung lượng; thao tác này không thể hoàn tác.</p>}
     {mode!=="shared"&&<div className="files-toolbar"><nav className="files-breadcrumb" aria-label="Đường dẫn thư mục"><Button variant="ghost" size="sm" onClick={()=>openFolder(null)}><Folder data-icon="inline-start" aria-hidden/>{trash?"Thùng rác":"Tệp của tôi"}</Button>{listing?.ancestors.map(part=><span key={part.id}><ChevronRight aria-hidden/><Button variant="ghost" size="sm" onClick={()=>openFolder(part.id)}>{part.name}</Button></span>)}</nav><div className="files-tools"><div className="files-search"><Search aria-hidden/><Input type="search" aria-label="Tìm tệp hoặc thư mục" placeholder="Tìm tệp hoặc thư mục" value={query} onChange={event=>setQuery(event.target.value)}/></div><label className="sr-only" htmlFor="file-sort">Sắp xếp tệp</label><select id="file-sort" className="files-sort" value={sort} onChange={event=>setSort(event.target.value)}><option value="name">Tên A–Z</option><option value="name_desc">Tên Z–A</option><option value="modified">Mới sửa đổi</option><option value="size">Kích thước</option></select><Button variant="ghost" size="icon" onClick={()=>void refresh()} aria-label="Cập nhật danh sách" disabled={loading}><RefreshCw aria-hidden/></Button></div></div>}
     {browsable&&<div className="files-tools mb-3">

@@ -278,3 +278,46 @@ def unlock_share(token:str,request:Request,password:str=Form(max_length=128),db:
         raise
     return RedirectResponse("/s/"+quote(token,safe=""),status_code=303)
 
+
+
+class SignedPart(BaseModel):
+    number: StrictInt = Field(ge=1, le=10000)
+    checksum: str = Field(min_length=44, max_length=44)
+
+
+def part_response(*args, **kwargs):
+    from .uploads import direct_parts
+    return JSONResponse(direct_parts(*args, **kwargs), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/api/uploads/{upload_id}/parts/presign")
+def personal_presign(upload_id: str, body: SignedPart, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+    return part_response(db, user, upload_id, body)
+
+
+@router.get("/api/uploads/{upload_id}/parts")
+@router.post("/api/uploads/{upload_id}/parts/confirm")
+def personal_parts(upload_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+    return part_response(db, user, upload_id, inspect_only=request.method == "GET")
+
+
+@router.post("/api/teams/{team_id}/uploads/{upload_id}/parts/presign")
+def team_presign(team_id: str, upload_id: str, body: SignedPart, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+    return part_response(db, user, upload_id, body, team_id=team_id)
+
+
+@router.get("/api/teams/{team_id}/uploads/{upload_id}/parts")
+@router.post("/api/teams/{team_id}/uploads/{upload_id}/parts/confirm")
+def team_parts(team_id: str, upload_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(storage_user)):
+    return part_response(db, user, upload_id, team_id=team_id, inspect_only=request.method == "GET")
+
+
+@router.post("/api/requests/{token}/uploads/{upload_id}/parts/presign")
+def public_presign(token: str, upload_id: str, body: SignedPart, db: Session = Depends(get_db), ):
+    return part_response(db, None, upload_id, body, request_token=token)
+
+
+@router.get("/api/requests/{token}/uploads/{upload_id}/parts")
+@router.post("/api/requests/{token}/uploads/{upload_id}/parts/confirm")
+def public_parts(token: str, upload_id: str, request: Request, db: Session = Depends(get_db), ):
+    return part_response(db, None, upload_id, request_token=token, inspect_only=request.method == "GET")

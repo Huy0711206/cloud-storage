@@ -33,7 +33,7 @@ def ensure_storage_capacity(db, new_bytes, *, storage_copy=False):
     budget = pool_usage(db)
     if budget["pool_limit_bytes"] and budget["used_bytes"] + budget["reserved_bytes"] + new_bytes > budget["pool_limit_bytes"]:
         raise StorageError(507, "Kho CloudBox thử nghiệm đã hết ngân sách lưu trữ chung. Tệp hiện có vẫn được giữ; hãy liên hệ quản trị viên.")
-    if storage_copy and os.environ.get("STORAGE_BACKEND") == "s3":
+    if (storage_copy or os.getenv("CLOUDBOX_MULTIPART") == "1") and os.environ.get("STORAGE_BACKEND") == "s3":
         # Restoring a revision in S3 copies content within the bucket, with no staging.
         return
     root = storage_root()

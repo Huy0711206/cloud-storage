@@ -275,7 +275,10 @@ def collect_garbage(db: Session, limit: int = 100) -> int:
     count=0
     for job in db.query(StorageGarbage).order_by(StorageGarbage.created_at).limit(limit).with_for_update(skip_locked=True).all():
         try:
-            if job.kind=="upload":upload_path(job.object_key).unlink(missing_ok=True)
+            if job.kind=="upload":
+                from .multipart import cleanup
+                if not cleanup(db, job.object_key):
+                    upload_path(job.object_key).unlink(missing_ok=True)
             elif job.kind=="blob":
                 # Fail closed if a reference exists; a bad job must never erase live bytes.
                 if db.query(FileNode).filter_by(blob_key=job.object_key).first() or db.query(FileVersion).filter_by(blob_key=job.object_key).first():continue
@@ -325,8 +328,13 @@ def expire_uploads(db: Session, owner_id: int | None = None) -> int:
     rows=q.with_for_update().all()
     for upload in rows:
         upload.state="expired"
-        upload_path(upload.id).unlink(missing_ok=True)
-        get_store().delete(upload.id)
+        from .multipart import Transfer
+        if db.get(Transfer, upload.id):
+            db.add_all([StorageGarbage(kind="upload", object_key=upload.id),
+                        StorageGarbage(kind="blob", object_key=upload.id)])
+        else:
+            upload_path(upload.id).unlink(missing_ok=True)
+            get_store().delete(upload.id)
     db.flush()
     return len(rows)
 
