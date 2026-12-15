@@ -3,6 +3,7 @@ from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import os
+from botocore.exceptions import ClientError
 from uuid import uuid4
 from cloudbox_ops import BUCKET, client
 
@@ -27,6 +28,24 @@ def download(_):
 
 
 try:
+    chunks.append(b"x")
+    try:
+        send(4)
+    except ValueError:
+        print("QA over-quota part rejected before write")
+    else:
+        raise RuntimeError("quota guard failed")
+    finally:
+        chunks.pop()
+    try:
+        s3.upload_part(**upload, PartNumber=1, Body=b"corrupt",
+                       ChecksumSHA256=b64encode(sha256(b"expected").digest()).decode())
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "BadDigest":
+            raise
+        print("S3 rejected incorrect checksum")
+    else:
+        raise RuntimeError("S3 accepted wrong digest")
     send(1)
     resumed = client("s3")
     first = resumed.list_parts(**upload)["Parts"]

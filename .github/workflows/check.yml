@@ -59,6 +59,9 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql+psycopg2://postgres:disposable-ci@127.0.0.1/cloudbox_qa
         run: python -m pytest -q tests/*_postgres.py
+      - name: Rehearse PostgreSQL failover on a separate internal network
+        timeout-minutes: 4
+        run: bash infrastructure/aws/rehearse-failover.sh
       - name: Package tested image and checksum
         if: github.event_name != 'pull_request'
         run: |
