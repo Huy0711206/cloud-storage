@@ -61,8 +61,10 @@ export async function directUpload(base:string,file:File,session:Session & {key:
   async function worker(){
     while(!stopped && next<=total){
       signal.throwIfAborted()
-      while(paused()&&!signal.aborted)await new Promise(r=>setTimeout(r,200))
+      while(!stopped&&paused()&&!signal.aborted)await new Promise(r=>setTimeout(r,200))
       signal.throwIfAborted()
+      // Other workers may have claimed the final part during the pause.
+      if(stopped || next>total)return
       const number=next++
       const data=part(number)
       const checksum=await hash(data)
