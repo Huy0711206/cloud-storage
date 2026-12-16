@@ -1,10 +1,12 @@
 """Verify the newest daily dump in a disposable, networkless PostgreSQL."""
+from datetime import datetime, timezone
 import hashlib
 import subprocess as sp
 import time
 from concurrent.futures import ThreadPoolExecutor
 from cloudbox_ops import BUCKET, client
 
+started = time.monotonic()
 s3 = client("s3")
 latest = max(s3.list_objects_v2(Bucket=BUCKET, Prefix="cloudbox-backups/postgresql/daily/")["Contents"],
              key=lambda row: row["LastModified"])
@@ -12,7 +14,8 @@ obj = s3.get_object(Bucket=BUCKET, Key=latest["Key"])
 data = obj["Body"].read()
 if hashlib.sha256(data).hexdigest() != obj["Metadata"]["sha256"]:
     raise ValueError("Bad backup checksum")
-print("verified", latest["Key"], len(data), flush=True)
+age = (datetime.now(timezone.utc) - latest["LastModified"]).total_seconds()
+print("verified", latest["Key"], len(data), "backup_upload_age_s", round(age), flush=True)
 
 
 def verify(row):
@@ -34,6 +37,8 @@ try:
         if sp.run(cmd + ["pg_isready", "-h", "127.0.0.1"], stdout=sp.DEVNULL).returncode == 0:
             break
         time.sleep(1)
+    else:
+        raise TimeoutError("Disposable PostgreSQL did not start")
     sp.run(cmd + ["pg_restore", "-U", "postgres", "-d", "cloudbox_qa", "-O", "-x", "-1"],
            input=data, check=True, stderr=sp.PIPE)
 
@@ -41,15 +46,23 @@ try:
         return sp.check_output(cmd + ["psql", "-U", "postgres", "-d", "cloudbox_qa", "-Atc", sql],
                                text=True).strip()
 
+    print("restore_elapsed_s", round(time.monotonic() - started, 2))
+    if query("select count(*) from pg_constraint where contype='f' and not convalidated") != "0":
+        raise ValueError("Unvalidated foreign keys")
+    print("validated_foreign_keys", query("select count(*) from pg_constraint where contype='f'"))
     print("tables", query("select count(*) from pg_tables where schemaname='public'"))
     for table in ("users", "orders", "plans", "storage_nodes", "storage_versions"):
         print(table, query("select count(*) from " + table))
     rows = query(" union ".join("select blob_key,size,sha256 from " + table +
                                 " where blob_key is not null" for table in ("storage_nodes", "storage_versions")))
+    if query("select count(*) from storage_nodes n join storage_nodes p on n.parent_id=p.id "
+             "where n.owner_id<>p.owner_id") != "0":
+        raise ValueError("Parent owner mismatch")
     with ThreadPoolExecutor(4) as pool:
         checks = list(pool.map(verify, rows.splitlines()))
     print("objects", len(checks), "with digest", sum(x[1] for x in checks))
     if not all(x[0] for x in checks):
         raise ValueError("Blob mismatch")
+    print("verification_elapsed_s", round(time.monotonic() - started, 2))
 finally:
     sp.run(["docker", "rm", "-f", cid], check=True, stdout=sp.DEVNULL)
