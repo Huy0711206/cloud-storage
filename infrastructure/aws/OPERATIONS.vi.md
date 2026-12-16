@@ -11,20 +11,21 @@ flowchart LR
     AppTunnel --> ALB
     ALB --> ASG["ASG 1–2 EC2 (CPU 60%)"]
     ASG --> Primary
-    Primary -->|TLS, async| Standby
-    ASG -->|upload tạm| NFS
+    Primary -->|TLS, sync| Standby
+    ASG -->|multipart qua backend| S3
+    Browser -->|PUT ký trước| S3
     ASG -->|blob hoàn chỉnh| S3
     Origin -->|pg_dump, SHA256| S3
     Origin --> CloudWatch --> SNS
 ```
 
-Origin chạy NFS, connector chính, sao lưu và thu thập số liệu. Mỗi máy app có thêm một connector. Một lỗi tại Origin có thể làm hỏng upload và chặn khởi động máy app mới. S3 Multipart trong QA chưa thay thế luồng upload hiện tại.
+Origin chạy connector, sao lưu và thu thập số liệu. Launch Template 7 dùng S3 trực tiếp và hỗ trợ upload qua backend. Không quay về phiên bản 5 hoặc 6 khi NFS đã tắt. Trước khi cần quay về 6, khôi phục export, dịch vụ và quyền 2049 riêng cho nhóm app, kiểm tra mount và phiên upload dở.
 
 ## Phiên Lab và cảnh báo
 
 - Start Lab, chờ đèn xanh và kiểm tra IP bằng Console. Luôn xác minh host key đã ghim. Chỉ cho SSH từ IP quản trị được duyệt trong thời gian thao tác, gỡ đúng rule tạm khi kết thúc.
-- Kiểm tra Primary ghi được, Standby đang recovery, NFS hoạt động, timer backup và metrics active. Xem ASG Activity, ALB Target Health và cloud-init trước khi thay máy. Đợi /readyz và /login cùng trả 200 qua ALB và HTTPS. 1033 cần kiểm tra kết nối tunnel. Với 503, xem số target sẵn sàng trước khi điều chỉnh ASG. Không chuyển về database cũ trên Origin.
-- Dashboard CloudBox gồm 12 biểu đồ. 11 alarm gửi tới cloudbox-operations. Cần xác nhận subscription riêng để nhận email. Khi Lab dừng, thiếu dữ liệu có thể kích hoạt alarm. CPU tính trên nhóm app, RAM và đĩa chỉ đo Origin. NFSDown kiểm tra dịch vụ, không chứng minh mọi client đọc ghi được. ReplicationLag=99999 là mất kết nối, thiếu số đo hoặc mất streaming. Xem trực tiếp pg_stat_replication khi có cảnh báo.
+- Kiểm tra Primary ghi được, Standby đang recovery, hai cờ CLOUDBOX_MULTIPART và CLOUDBOX_DIRECT bằng 1, timer backup và metrics active. Xem ASG Activity, ALB Target Health và cloud-init trước khi thay máy. Đợi /readyz và /login cùng trả 200 qua ALB và HTTPS. 1033 cần kiểm tra kết nối tunnel. Với 503, xem số target sẵn sàng trước khi điều chỉnh ASG. Không chuyển về database cũ trên Origin.
+- Dashboard CloudBox gồm 12 biểu đồ. Các alarm gửi tới cloudbox-operations. Cần xác nhận subscription riêng để nhận email. Khi Lab dừng, thiếu dữ liệu có thể kích hoạt alarm. CPU tính trên nhóm app, RAM và đĩa chỉ đo Origin. ReplicationLag=99999 là mất kết nối, thiếu số đo hoặc mất streaming. Xem trực tiếp pg_stat_replication khi có cảnh báo.
 - Chi phí cần theo dõi gồm 4 EC2 khi tải thấp, 5 khi tăng tải, EBS, IPv4, ALB/LCU, CloudWatch custom metrics, alarm, SNS, request S3, dung lượng các phiên bản và truyền dữ liệu. Kiểm tra số dư Lab trước và sau mỗi buổi. Không suy ra chi phí từ thời gian Lab đơn thuần.
 
 ## Dựng lại cấu hình
@@ -45,3 +46,18 @@ Cài cloudbox_ops.py và host_metrics.py dưới /opt/cloudbox/monitor, metrics.
 CI chạy kiểm thử rồi đóng gói image linux/amd64, lưu artifact ba ngày. Xác minh sha256sum -c portal.sha256 trước khi tải lên cloudbox-release/<sha256>.gz. Dùng LT có TLS đã kiểm tra làm nền và chỉ đổi digest của image. Không chạy lại user data cũ lên production. Ghi lại LT, digest, trạng thái migration và desired trước triển khai.
 
 Lab từ chối StartInstanceRefresh. Trong cửa sổ tải thấp, đổi phiên bản LT của nhóm, tăng desired từ 1 lên 2 và giữ máy cũ. Chờ cloud-init hoàn tất, kiểm tra TLS, mount, tunnel, cả hai target healthy và probe. Nếu thất bại, khôi phục LT trước, chỉ loại máy thử sau khi máy cũ healthy. Nếu đạt, giữ máy mới khi giảm desired, kiểm tra lại phiên bản thực tế và đặt mặc định LT. Khi cần rollback sau khi máy cũ đã rời nhóm, thực hiện chu kỳ tương tự với digest trước và cấu hình TLS hiện tại. Kiểm tra tương thích schema trước rollback. Không hạ DB hoặc xóa volume để quay lui ứng dụng.
+
+## Đồng bộ PostgreSQL và kiểm thử riêng
+
+Primary dùng synchronous_commit=on và synchronous_standby_names='FIRST 1 (cloudbox_standby)'. Khi mất standby, giao dịch có thể chờ ở SyncRep. Kiểm tra pg_stat_replication, pg_stat_activity và pg_stat_wal_receiver. Khôi phục kết nối replication trước khi cho phép ghi tiếp. Nếu yêu cầu hết thời gian chờ, đối chiếu trạng thái giao dịch trước khi thử lại. Không tự hạ xuống async.
+
+Chạy thử trong thư mục ha trên máy Linux có Docker với quyền tạo mạng nội bộ và chown tệp tạm.
+
+~~~sh
+docker build -t cloudbox-patroni:qa .
+docker pull gcr.io/etcd-development/etcd:v3.6.5
+python3 rehearse.py
+QA_PAUSE=1 python3 rehearse.py
+~~~
+
+Đây là cụm tạm độc lập. Chưa bật tự chuyển vai trò trên dữ liệu thật. Trước khi chuyển, cần kiểm tra cô lập primary cũ, quorum qua TLS, kết nối ứng dụng và backup tới đúng leader, khôi phục sau đổi timeline và sau khi Lab bật lại. Không dùng thông tin xác thực, mạng HTTP hoặc quy tắc trust của bài thử trên các máy thật.

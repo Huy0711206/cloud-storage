@@ -25,7 +25,6 @@ if role == "Origin":
     except (subprocess.SubprocessError, ValueError):
         lag = -1
     metrics["ReplicationLag"] = lag if lag >= 0 else 99999
-    metrics["NFSDown"] = int(subprocess.call(["systemctl", "is-active", "--quiet", "nfs-server"]) != 0)
     latest = max(o["LastModified"] for o in client("s3").list_objects_v2(
         Bucket=BUCKET, Prefix="cloudbox-backups/postgresql/daily/")["Contents"])
     metrics["BackupHours"] = (datetime.datetime.now(datetime.timezone.utc) - latest).total_seconds()/3600

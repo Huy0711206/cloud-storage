@@ -88,7 +88,7 @@ def monitor():
     add("RequestCount", base, "Sum", None, 1)
     add("CPUUtilization", dict(AutoScalingGroupName="cloudbox-asg"), "Average", 80, 5, "AWS/EC2")
     for name, limit in {"OriginMemory": 85, "OriginDisk": 80, "ReplicationLag": 60,
-                        "BackupHours": 26, "NFSDown": 0, "PublicDown": 0}.items():
+                        "BackupHours": 26, "PublicDown": 0}.items():
         add(name, {}, "Maximum", limit, 3, "CloudBox")
     result = cw.put_dashboard(DashboardName="CloudBox", DashboardBody=json.dumps(dict(widgets=widgets)))
     print("dashboard", result["DashboardValidationMessages"])
