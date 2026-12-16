@@ -305,3 +305,79 @@ def test_embedded_login_and_file_mutation_replay_form_body_with_csrf(business):
 def test_native_business_fixture_blocks_outbound_http(business):
     with pytest.raises(AssertionError,match="outbound HTTP"):
         httpx.get("https://nextcloud.invalid")
+
+
+def test_device_revocation(business):
+    import base64, json
+    client, _, _ = business
+    other = TestClient(app, follow_redirects=False)
+    login(client)
+    login(other)
+    client.get("/dashboard")
+    token = json.loads(base64.b64decode(client.cookies["session"].split(".")[0]))["_csrf"]
+    rows = client.get("/account/sessions").json()
+    assert len(rows) == 2
+    data = {"session_id": next(r["id"] for r in rows if not r["current"])}
+    url = "/account/sessions/revoke"
+    assert client.post(url, data=data).status_code == 403
+    headers = {"x-csrf-token": token}
+    assert client.post(url, data=data, headers=headers).status_code == 200
+    assert other.get("/dashboard").headers["location"] == "/login"
+    login(other)
+    assert client.post(url, data={"session_id": 0}, headers=headers).status_code == 200
+    assert other.get("/dashboard").headers["location"] == "/login"
+    assert client.get("/account/sessions").json()[0]["current"]
+    saved = dict(client.cookies)
+    client.post("/logout")
+    other.cookies.update(saved)
+    assert other.get("/dashboard").headers["location"] == "/login"
+
+
+def test_revocation_on_password_reset_change_and_unlock(business):
+    from datetime import timedelta
+    from app.core.models import utcnow
+    from app.features.authentication import otp
+    from app.features.authentication.auth_models import PasswordReset
+    client, sessions, _ = business
+    other = TestClient(app, follow_redirects=False)
+    login(client)
+    login(other)
+    with sessions() as db:
+        uid = db.query(User).filter_by(email=USER_EMAIL).one().id
+        db.add(PasswordReset(id=otp.digest("reset:qa-reset"), user_id=uid,
+                             expires_at=utcnow()+timedelta(minutes=5)))
+        db.commit()
+    new = "New-Password-98765"
+    result = client.post("/reset-password", data={"token":"qa-reset","password":new,"password2":new})
+    assert result.status_code == 200
+    assert other.get("/api/files").status_code == 401
+    login(client, password=new)
+    login(other, password=new)
+    assert other.get("/account/sessions").status_code == 200
+    client.post("/account/password", data={"current":new,"new":PASSWORD,"new2":PASSWORD})
+    assert other.get("/api/files").status_code == 401
+    login(client, ADMIN_EMAIL)
+    login(other)
+    assert other.get("/account/sessions").status_code == 200
+    for _ in range(2):
+        assert client.post(f"/admin/users/{uid}/toggle").status_code == 303
+    assert other.get("/api/files").status_code == 401
+
+
+def test_cross_account_revoke_and_expiration(business):
+    import base64, json
+    from app.core.models import WebSession, utcnow
+    client, sessions, _ = business
+    other = TestClient(app, follow_redirects=False)
+    login(client)
+    login(other, ADMIN_EMAIL)
+    client.get("/dashboard")
+    token = json.loads(base64.b64decode(client.cookies["session"].split(".")[0]))["_csrf"]
+    target = other.get("/account/sessions").json()[0]["id"]
+    assert client.post("/account/sessions/revoke", data={"session_id":target},
+                       headers={"x-csrf-token":token}).status_code == 200
+    assert other.get("/account/sessions").status_code == 200
+    with sessions() as db:
+        db.get(WebSession, target).expires_at = utcnow()
+        db.commit()
+    assert other.get("/admin").headers["location"] == "/login"

@@ -1,5 +1,9 @@
 # Tiến độ CloudBox
 
+## 16/12/2026 — Phiên thiết bị, vòng đời Lab và đo ALB
+
+LT 11 đã triển khai. Người dùng đăng nhập lại một lần, quản lý phiên tại Tài khoản & bảo mật. ASG trở về 1/1/2, giữ Round Robin sau 6 lượt đo. Xem [báo cáo](artifacts/qa/cloudbox-sessions-2026-12-16.md) và [quy trình tắt ASG trước End Lab](infrastructure/aws/OPERATIONS.vi.md). Website vẫn dùng cookie ký. JWT dành cho ứng dụng khách độc lập trong tương lai, Weighted Target Groups dành cho lần phát hành Canary khi cần.
+
 ## 16/12/2026 — S3 Multipart, PostgreSQL HA và kiểm thử Auto Scaling
 
 CloudBox dùng LT 10, upload qua S3 và PostgreSQL đồng bộ do Patroni quản lý. Máy có tên standby đã tiếp quản vai trò ghi, máy chính ban đầu đã quay lại làm bản sao. Xác định vai trò thực qua Patroni mỗi lần vận hành. Xem [kết quả kiểm thử](artifacts/qa/cloudbox-ha-2026-12-16.md) và [quy trình AWS](infrastructure/aws/OPERATIONS.vi.md).

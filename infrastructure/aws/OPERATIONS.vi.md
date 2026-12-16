@@ -82,3 +82,30 @@ QA_PAUSE=1 python3 rehearse.py
 ~~~
 
 Mạng HTTP trong bài thử chỉ dùng trong Docker nội bộ và không mở cổng ra ngoài.
+
+## Phiên trình duyệt và vận hành Lab từ LT 11
+
+Ứng dụng dùng cookie ký kèm mã phiên ngẫu nhiên. Bảng web_sessions được tạo bổ sung bởi SQLAlchemy khi khởi động. Cookie trước LT 11 phải đăng nhập lại. Mỗi phiên có thời hạn tối đa 7 ngày tính từ lúc đăng nhập. Đổi hoặc đặt lại mật khẩu và khóa tài khoản thu hồi toàn bộ phiên. Trong Tài khoản & bảo mật, người dùng có thể thu hồi từng phiên khác hoặc mọi phiên khác. Tên thiết bị chỉ là suy đoán từ User-Agent.
+
+Tránh phục hồi trực tiếp LT 10 sau khi đã có người dùng LT 11. Bản cũ chỉ kiểm tra uid, có thể chấp nhận lại cookie đã thu hồi. Nếu cần quay lui, giữ phần kiểm tra web_sessions hoặc thay khóa ký của tất cả máy trước khi nhận lưu lượng và yêu cầu đăng nhập lại. Không xóa bảng khi quay lui.
+
+### Kết thúc và khôi phục Lab
+
+Chỉ chạy khi không còn người dùng thao tác hoặc tải tệp. Báo trước khoảng thời gian ngừng phục vụ. Trên Origin kiểm tra rồi xem trước bằng hai lệnh đầu. Lệnh cuối dừng ứng dụng.
+
+    sudo python3 /opt/cloudbox/monitor/lab_capacity.py status
+    sudo python3 /opt/cloudbox/monitor/lab_capacity.py end
+    sudo python3 /opt/cloudbox/monitor/lab_capacity.py end --apply
+
+Công cụ yêu cầu nhóm ổn định 1/1/2, kiểm tra S3, tunnel, HA và tuổi backup, lưu trạng thái tại /opt/cloudbox/private/asg-before-lab.json và đặt Min/Desired/Max về 0/0/0 để ngăn cả chính sách CPU tạo lại máy. Chờ Verified rồi mới End Lab. Nếu Lab tự hết giờ trước bước này, ASG vẫn có thể tạo lại máy.
+
+Sau Start Lab, Origin chạy cloudbox-lab-resume.service khi có bản ghi trên. Dịch vụ kiểm tra điều kiện trước khi khôi phục 1/1/2, chờ target Healthy và kiểm tra /login cùng /readyz. Nếu bản sao, tunnel hoặc sao lưu chưa đạt yêu cầu, xử lý nguyên nhân rồi chạy lại.
+
+    sudo journalctl -u cloudbox-lab-resume.service
+    sudo python3 /opt/cloudbox/monitor/lab_capacity.py start --apply
+
+Nếu cần cứu hộ sau khi đã kiểm tra HA nhưng công cụ lỗi, đặt Min 1, Desired 1, Max 2 trong cloudbox-asg. Xác minh target và trang công khai, sau đó chạy lại start --apply để hoàn tất. Giữ ASG và Launch Template hiện có.
+
+CloudBox-ASGLaunchAttempts theo dõi số lần ASG bắt đầu tạo EC2 trong 15 phút, lấy mẫu mỗi phút từ Origin. Từ 3 lần sẽ báo CloudWatch/SNS. Khi Origin tắt, số liệu này cũng dừng. Không có người nhận email.
+
+Chỉ chạy benchmark_alb.py trên Origin trong cửa sổ kiểm thử riêng khi có hai máy ứng dụng khỏe, Min/Desired/Max 2/2/2 và tài khoản thử dạng cb-qa-…@example.invalid. Chạy từ thư mục nhà, tệp qa-devices/account quyền 0600 gồm email và mật khẩu thử cách nhau bằng khoảng trắng. Chạy benchmark_report.py sau khi CloudWatch có đủ dữ liệu. Nếu tiến trình bị ngắt, kiểm tra thuật toán và trả ASG về 1/1/2. Hủy các upload thử còn chờ, thu hồi phiên, xóa đúng dữ liệu thử và tệp xác thực thử.

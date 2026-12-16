@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.models import User
+from app.core.models import User, WebSession, utcnow
+from app.shared.sessions import digest
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -66,7 +67,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User | None
     uid = request.session.get("uid")
     if not uid:
         return None
-    user = db.get(User, uid)
+    user = db.query(User).join(WebSession).filter(
+        User.id == uid, WebSession.digest == digest(request),
+        WebSession.expires_at > utcnow()).first()
     if not user or not user.is_active:
         request.session.clear()
         return None

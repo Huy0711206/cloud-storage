@@ -76,6 +76,9 @@ def toggle_user(request: Request, user_id: int, db: Session = Depends(get_db), a
         return _back()
     new_state = not user.is_active
     user.is_active = new_state
+    if not new_state:
+        from app.shared.sessions import revoke_all
+        revoke_all(db, user.id)
     db.add(AdminAuditEntry(actor_id=admin.id, action="account_lock", subject_id=user.id,
                            before={"is_active": not new_state}, after={"is_active": new_state}))
     db.commit()

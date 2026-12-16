@@ -15,6 +15,9 @@ from .auth_models import PendingRegistration, PasswordReset
 from .validation import _password_error
 from . import otp
 
+from app.shared.sessions import start_session, revoke_all, digest
+from app.core.models import WebSession
+
 router = APIRouter()
 GMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@gmail\.com$", re.IGNORECASE)
 
@@ -145,8 +148,7 @@ def verify(request: Request, code: str = Form(""), db: Session = Depends(get_db)
                                         PendingRegistration.consumed_at.is_(None)).update(
         {"consumed_at": utcnow(), "code_hash": None, "password_hash": ""})
     db.commit()
-    request.session.clear()
-    request.session["uid"] = user.id
+    start_session(db, request, user)
     return RedirectResponse("/admin" if user.role == "admin" else "/dashboard", status_code=303)
 
 
@@ -191,14 +193,16 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), d
         sent, error, status = otp.send_code(db, pending, otp.source_key(request))
         db.commit()
         return _verification_response(request, pending, sent, error, status)
-    request.session.clear()
-    request.session["uid"] = user.id
+    start_session(db, request, user)
     return RedirectResponse("/admin" if user.role == "admin" else "/dashboard", status_code=303)
 
 
 @router.post("/logout")
-def logout(request: Request):
+def logout(request: Request, db: Session = Depends(get_db)):
     otp.same_origin(request)
+    if request.session.get('sid'):
+        db.query(WebSession).filter_by(digest=digest(request)).delete()
+        db.commit()
     request.session.clear()
     return RedirectResponse("/", status_code=303)
 
@@ -267,6 +271,8 @@ def reset_password(request: Request, token: str = Form(""), password: str = Form
         return render(request, "reset.html", status_code=400, reset_token="", error="Tài khoản không còn khả dụng.")
     user.password_hash = hash_password(password)
     reset.consumed_at = utcnow()
+    db.flush()
+    revoke_all(db, user.id)
     db.commit()
     request.session.clear()
     return render(request, "message.html", title="Đã đặt lại mật khẩu",

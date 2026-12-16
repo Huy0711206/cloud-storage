@@ -90,6 +90,7 @@ def monitor():
     for name, limit in {"OriginMemory": 85, "OriginDisk": 80, "ReplicationLag": 60,
                         "BackupHours": 26, "PublicDown": 0, "HADegraded": 0}.items():
         add(name, {}, "Maximum", limit, 3, "CloudBox")
+    add("ASGLaunchAttempts", {}, "Maximum", 2, 1, "CloudBox")
     result = cw.put_dashboard(DashboardName="CloudBox", DashboardBody=json.dumps(dict(widgets=widgets)))
     print("dashboard", result["DashboardValidationMessages"])
     print("alarms", len(cw.describe_alarms(AlarmNamePrefix="CloudBox-")["MetricAlarms"]))

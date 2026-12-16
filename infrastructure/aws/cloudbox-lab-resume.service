@@ -1,0 +1,17 @@
+[Unit]
+Description=Resume CloudBox ASG after a controlled Academy shutdown
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+ConditionPathExists=/opt/cloudbox/private/asg-before-lab.json
+StartLimitIntervalSec=1800
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/cloudbox/monitor/lab_capacity.py start --apply
+Restart=on-failure
+RestartSec=60
+TimeoutStartSec=1200
+
+[Install]
+WantedBy=multi-user.target

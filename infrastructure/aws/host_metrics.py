@@ -66,6 +66,15 @@ if role == "Origin":
     code = subprocess.run(["curl", "-s", "-m", "8", "-o", "/dev/null", "-w", "%{http_code}",
                            "https://cloudbox.rachiba.top/readyz"], capture_output=True, text=True)
     metrics["PublicDown"] = int(code.stdout != "200")
+    try:
+        recent = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=15)
+        activities = client("autoscaling").describe_scaling_activities(
+            AutoScalingGroupName="cloudbox-asg", MaxRecords=50)["Activities"]
+        metrics["ASGLaunchAttempts"] = sum(
+            a["StartTime"] >= recent and a["Description"].startswith("Launching a new EC2 instance")
+            for a in activities)
+    except Exception as error:
+        print("ASG activity unavailable", type(error).__name__)
 else:
     raise ValueError(role)
 print(metrics)
