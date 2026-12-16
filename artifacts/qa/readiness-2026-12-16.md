@@ -39,3 +39,36 @@ Lượt thứ hai từ 18:57:53 đến 19:08:49 với giới hạn 15 giây có 
 | QA_THREE_ZONES=1 | Dừng máy chính và 1/3 thành viên etcd | Lên chính sau 40,7 giây với đủ 1.000 dòng. Máy cũ khởi động lại, trở thành bản sao và nhận dòng mới sau 46,1 giây tính từ lúc gây lỗi. Kết nối đa máy chọn đúng máy chính mới |
 
 Chỉ mô phỏng lỗi tiến trình tương ứng với các vùng. Chưa tái hiện độ trễ liên vùng, hỏng ổ đĩa, dịch vụ tunnel, EC2 hoặc watchdog phần cứng. Xem [đề xuất và phương án quay lui](decisions-2026-12-16.md).
+
+Lượt thứ ba có 42 cặp HTTP 200 liên tiếp từ 19:01:13 đến 19:12:15. Trong toàn lượt, mỗi đường dẫn đạt 47/48 HTTP 200. Lúc 19:12:31 với /readyz và 19:14:07 với /login, TLS hoàn tất sau 106 ms và 97 ms nhưng không nhận byte HTTP trong 15 giây. Cần đối chiếu log tunnel, ALB, portal và DB theo UTC (trừ 7 giờ). Kết quả không chứng minh dịch vụ liên tục hoặc phiên đăng nhập hoạt động trong suốt khoảng này.
+
+## Tải hỗn hợp trên PC
+
+Chạy `python scripts/development/check-capacity.py` trên Docker với image portal cục bộ 32bb9e42a453, PostgreSQL 16 và máy phát tải. Mỗi container giới hạn 2 CPU và 2 GiB RAM. Mạng nội bộ, tệp 64 KiB trên đĩa tạm. Đăng nhập tăng dần trong 15 giây, tạo thư mục, tải lên, hoàn tất, chia sẻ và thu hồi một lần rồi luân phiên danh sách, tìm kiếm, phiên, tải xuống kiểm tra nội dung và dashboard. Nghỉ 1 giây giữa lượt. Dùng chung DB QA giữa các mức. Mức CPU và RAM là đỉnh trong mẫu cách nhau khoảng 14 giây, CPU tính theo giới hạn hai lõi. Số phiên là tổng pg_stat_activity kể cả tiến trình nền. RPS gồm cả yêu cầu không thành công.
+
+| Người dùng | Giây | Yêu cầu | Lỗi đã bắt | RPS | p50 ms | p95 ms | p99 ms | CPU app % | CPU DB % | App MiB | DB MiB | Phiên |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 180.41 | 890 | 0 | 4.93 | 13.88 | 39.18 | 78.26 | 3.57 | 2.5 | 88.4 | 47.8 | 10 |
+| 10 | 300.7 | 2957 | 0 | 9.83 | 14.32 | 32.67 | 46.71 | 8.39 | 9.08 | 122.3 | 51.4 | 10 |
+| 25 | 300.89 | 7356 | 0 | 24.45 | 15.36 | 46.52 | 70.52 | 24.0 | 7.83 | 140.4 | 53.7 | 11 |
+| 50 | 601.01 | 29236 | 0 | 48.64 | 18.64 | 64.47 | 110.94 | 42.04 | 18.79 | 182.4 | 54.3 | 16 |
+| 100 | 601.02 | 56657 | 0 | 94.27 | 39.8 | 164.71 | 249.84 | 64.22 | 25.78 | 547.7 | 79.0 | 21 |
+| 200 | 60.04 | 843 | 386 | 14.04 | 1185.21 | 6007.24 | 6019.83 | 35.2 | 29.3 | 918.6 | 80.1 | 21 |
+
+```mermaid
+xychart-beta
+    title "Độ trễ p95 ở các mức hoàn tất (ms)"
+    x-axis "Người dùng" [5, 10, 25, 50, 100]
+    y-axis "ms" 0 --> 180
+    bar [39.18, 32.67, 46.52, 64.47, 164.71]
+```
+
+Năm mức đầu hoàn tất 97.096 yêu cầu không ghi nhận lỗi. Ở mức 100, tốc độ tính bằng tổng dữ liệu chia tổng thời gian từng yêu cầu upload và download lần lượt là 559,19 và 943,85 KiB/s. Đây là phép đo tệp nhỏ tại máy, không đo băng thông S3.
+
+Mức 200 dừng theo ngưỡng lỗi sau một phút. 426 yêu cầu có mã thành công, 386 lỗi được bắt (45,79%), 31 lượt còn lại không nhận mã khi dừng. Tổng 417/843 không có phản hồi HTTP. Máy phát giới hạn chờ 6 giây. Bộ đếm ban đầu ghi cả yêu cầu bị hủy trong finally, không tách hủy theo thao tác. Đã bổ sung bộ đếm cho lần sau. Không dùng tốc độ truyền ở mức bị hủy. Không chạy 400.
+
+Có 120 lỗi tại đăng nhập. Cả 5 mẫu DB có 21 phiên, CPU app sau mẫu đầu xuống dưới 2% hạn mức. Điều tra thời gian chờ lấy kết nối, giao dịch idle, hàng đợi worker và chi phí xác thực trước khi tăng pool hoặc đổi ASG. Không quy đổi 100 người dùng thử thành giới hạn AWS. [Số liệu gốc](capacity-2026-12-16.json) ghi CPU theo Docker, 100% tương ứng một lõi.
+
+## Việc còn mở trên AWS
+
+Chưa có phiên quản trị AWS trong lượt này để đối chiếu IAM, SG, S3, quota, chi phí, bản sao thật, trạng thái Lab, ASG, LT và log. Chưa thực hiện End/Start Lab, thử tải thật hoặc thay đổi hạ tầng. Các kết quả trước đó chỉ là mốc tham chiếu.

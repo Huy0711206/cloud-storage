@@ -35,6 +35,7 @@ async def run():
     stats=[]
     errors=collections.Counter()
     durations=collections.defaultdict(list)
+    cancelled=collections.Counter()
     async def user(i):
         await asyncio.sleep(i/count*min(15,seconds/4))
         async with httpx.AsyncClient(base_url='http://portal:8000',timeout=6,trust_env=False) as c:
@@ -50,6 +51,9 @@ async def run():
                         code=-1
                         raise ValueError()
                     return r
+                except asyncio.CancelledError:
+                    cancelled[kind]+=1
+                    raise
                 except (ValueError,httpx.HTTPError):
                     errors[f'{kind}:{code}']+=1
                     raise
@@ -94,7 +98,7 @@ async def run():
     values=sorted(ms for ms,_ in stats)
     print(json.dumps(dict(vus=count,seconds=round(elapsed,2),requests=len(stats),rps=round(len(stats)/elapsed,2),
         latency_ms=[round(values[math.ceil(len(values)*p)-1],2) for p in (.5,.95,.99)],
-        errors=errors,status=collections.Counter(code for _,code in stats),stop=reason,
+        errors=errors,cancelled=cancelled,status=collections.Counter(code for _,code in stats),stop=reason,
         operations={k:len(v) for k,v in durations.items()},
         KiBps={k:round(len(durations[k])*64/(sum(durations[k])/1000),2) for k in ('upload','download') if durations[k]})))
 asyncio.run(run())
