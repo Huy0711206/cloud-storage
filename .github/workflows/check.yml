@@ -51,7 +51,9 @@ jobs:
         run: |
           bash -n scripts/operations/release-aws-portal.sh
           bash -n scripts/operations/s3-cutover.sh
-          for script in infrastructure/aws/*.sh; do bash -n "$script"; done
+          for script in infrastructure/aws/*.sh infrastructure/aws/ha/*.sh; do bash -n "$script"; done
+          python infrastructure/aws/ha/test_settings.py
+          node apps/portal/frontend/tests/direct-resume.mjs
           python -W error -m compileall -q infrastructure/aws -x '/private/'
           python -m json.tool infrastructure/aws/cloudbox-qa-scaling.json >/dev/null
       - name: Test concurrent operations against disposable PostgreSQL
