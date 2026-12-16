@@ -35,3 +35,11 @@ Tải CPU có giới hạn 170% trên 2 vCPU, tối đa 390 giây, từ 10:13:18
 - Dấu WAL kiểm thử trên máy chính mới ở 0/3633F58. Máy cũ phát lại tới 0/3633FB8. Kết nối ứng dụng đã chọn đúng máy ghi thứ hai trong danh sách. Thử dump trực tiếp từ leader mới trong bộ nhớ, phục hồi lên cloudbox_qa cô lập. 27 bảng, 15 người dùng, 7 đơn, 4 gói, 343 nút, 8 phiên bản, 336/336 đối tượng khớp SHA-256.
 - Bài thử tắt đột ngột và mất quorum dùng cụm Docker tách biệt. Không dùng kết quả dừng có kiểm soát để dự đoán thời gian mất nguồn EC2. Origin và máy chính ban đầu cùng us-east-1b. Mất vùng này khiến cụm thiếu quorum. Dừng toàn bộ Lab cũng gây gián đoạn.
 - Không đổi DNS hoặc thanh toán. Không đăng ký email. HADegraded, ReplicationLag và PublicDown được gửi từ Origin. 11 alarm CloudBox hiển thị OK tại lần kiểm tra sau chuyển vai trò.
+
+## Theo dõi khi chuyển cơ sở dữ liệu và sửa thời gian chờ
+
+Trong 12 phút từ 10:40:49 tới 10:52:48, lấy một mẫu /readyz mỗi giây trên mỗi đường từ Origin bằng curl. ALB trả 718/720 lượt 200 và hai lượt 503. Đường công khai trả 717/720 lượt 200, hai lượt 503 cùng thời điểm và một lượt 502 riêng lúc 10:48:52. Đợt này tách biệt với 1.640 mẫu Auto Scaling. Công cụ urllib trước đó nhận 403 qua đường công khai nên được thay bằng curl trước khi bàn giao DB.
+
+CloudWatch ghi nhận HTTPCode_ELB_502_Count bằng 1 trong phút đó. Không có bản ghi truy cập ALB để kết luận nguyên nhân gốc. Uvicorn mặc định chờ 5 giây, ALB chờ 60 giây. LT 10 kế thừa LT 9, chỉ thay thời gian giữ kết nối nhàn rỗi của Uvicorn lên 75 giây để hạn chế rủi ro đóng kết nối trước ALB. Xem [hướng dẫn AWS](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html).
+
+Sau khi chuyển vai trò, thử trực tiếp image mpu-2bce0f6 với S3 thật, phiên DB tách biệt và khóa cloudbox-qa ngẫu nhiên. Đã kiểm tra OPTIONS và PUT với Origin công khai. Tệp 32.768 byte được tải bằng PUT và tệp 8.391.732 byte được tải theo thứ tự phần 2 rồi phần 1. Cả hai khớp SHA-256. Đã dọn các phiên bản thử. Gói JS công khai chứa logic upload có cùng SHA-256 với gói trong image.

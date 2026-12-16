@@ -2,7 +2,7 @@
 
 ## 16/12/2026 — S3 Multipart, PostgreSQL HA và kiểm thử Auto Scaling
 
-CloudBox dùng LT 9, upload qua S3 và PostgreSQL đồng bộ do Patroni quản lý. Máy có tên standby đã tiếp quản vai trò ghi, máy chính ban đầu đã quay lại làm bản sao. Xác định vai trò thực qua Patroni mỗi lần vận hành. Xem [kết quả kiểm thử](artifacts/qa/cloudbox-ha-2026-12-16.md) và [quy trình AWS](infrastructure/aws/OPERATIONS.vi.md).
+CloudBox dùng LT 10, upload qua S3 và PostgreSQL đồng bộ do Patroni quản lý. Máy có tên standby đã tiếp quản vai trò ghi, máy chính ban đầu đã quay lại làm bản sao. Xác định vai trò thực qua Patroni mỗi lần vận hành. Xem [kết quả kiểm thử](artifacts/qa/cloudbox-ha-2026-12-16.md) và [quy trình AWS](infrastructure/aws/OPERATIONS.vi.md).
 
 ## 29/11/2026 — Chuyển CloudBox sang Amazon S3
 
