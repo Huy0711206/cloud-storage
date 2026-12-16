@@ -19,6 +19,8 @@ def page_token(response):
     ('https://attacker.example','cross-site',403),
     ('null','cross-site',403),
     (None,'cross-site',403),
+    ('https://[','same-origin',403),
+    ('https://cloudbox.rachiba.top/path','same-origin',403),
 ])
 def test_origin_validation_without_database_access(monkeypatch,origin,site,status):
     monkeypatch.setattr(settings,'base_url','https://cloudbox.rachiba.top')
@@ -55,3 +57,14 @@ def test_valid_csrf_does_not_allow_cross_origin_requests(monkeypatch,origin,site
     token=page_token(client.get('/login'))
     assert client.post('/logout',data={'csrf_token':token},headers={'Origin':origin,'Sec-Fetch-Site':site}).status_code==403
     client.close()
+
+def test_invalid_form_token_returns_forbidden(monkeypatch):
+    monkeypatch.setattr(settings, "base_url", "https://cloudbox.rachiba.top")
+    client = TestClient(app, base_url=settings.base_url, follow_redirects=False)
+    try:
+        token = page_token(client.get("/login"))
+        response = client.post("/logout", data={"csrf_token": chr(233) + token[1:]},
+                               headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+        assert response.status_code == 403
+    finally:
+        client.close()

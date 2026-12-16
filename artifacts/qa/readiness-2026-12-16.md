@@ -72,3 +72,11 @@ Có 120 lỗi tại đăng nhập. Cả 5 mẫu DB có 21 phiên, CPU app sau m�
 ## Việc còn mở trên AWS
 
 Chưa có phiên quản trị AWS trong lượt này để đối chiếu IAM, SG, S3, quota, chi phí, bản sao thật, trạng thái Lab, ASG, LT và log. Chưa thực hiện End/Start Lab, thử tải thật hoặc thay đổi hạ tầng. Các kết quả trước đó chỉ là mốc tham chiếu.
+
+## Kiểm tra phiên và biểu mẫu
+
+Phản hồi GET /login qua HTTPS trong đợt này trả 200, cookie có Secure, HttpOnly, SameSite=Lax và Max-Age 604800. Có Cache-Control private, no-store, Referrer-Policy no-referrer và X-Content-Type-Options nosniff. Chưa thấy HSTS, CSP hay X-Frame-Options trong mẫu này. Kiểm tra luồng nhúng và các miền phụ trước khi áp chính sách toàn miền.
+
+Mã nguồn tạo SID mới khi đăng nhập, lưu SHA-256 của SID và thời điểm hết hạn 7 ngày trong web_sessions. OTP có thời hạn 600 giây, tối đa 5 lần thử, chờ gửi lại 60 giây. Chưa kiểm tra email thật.
+
+Đã bổ sung xử lý Origin sai định dạng và token biểu mẫu không hợp lệ để trả 403. Bộ kiểm thử Origin và OTP có 35 ca đạt. Toàn bộ backend chạy cục bộ với SQLite có 230 đạt, 12 bỏ qua, 1 cảnh báo. Đây là thay đổi mã nguồn chưa được triển khai lên AWS. Không có bằng chứng thay đổi này giải quyết lỗi timeout GET.
