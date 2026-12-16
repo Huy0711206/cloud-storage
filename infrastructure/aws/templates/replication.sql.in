@@ -3,7 +3,8 @@ CREATE OR REPLACE FUNCTION public.cloudbox_replication_seconds() RETURNS double 
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
   SELECT coalesce(max(case when replay_lsn >= pg_current_wal_lsn() then 0
       else extract(epoch from replay_lag) end), -1)::double precision
-  FROM pg_stat_replication WHERE state='streaming' AND client_addr='@@STANDBY@@'::inet
+  FROM pg_stat_replication WHERE state='streaming' AND sync_state='sync'
+    AND client_addr IN ('@@PRIMARY@@'::inet, '@@STANDBY@@'::inet)
 $$;
 REVOKE ALL ON FUNCTION public.cloudbox_replication_seconds() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cloudbox_replication_seconds() TO cloudbox_backup;

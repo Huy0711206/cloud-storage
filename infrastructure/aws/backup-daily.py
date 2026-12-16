@@ -10,16 +10,23 @@ import boto3
 
 
 def dump(primary):
-    ip = ipaddress.IPv4Address(primary)
-    if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
-        raise ValueError("Expected a private database address")
+    hosts = [str(ipaddress.IPv4Address(value)) for value in primary.split(",")]
+    if len(hosts) not in (1, 2) or len(set(hosts)) != len(hosts):
+        raise ValueError("Expected one or two distinct database hosts")
+    for host in hosts:
+        ip = ipaddress.IPv4Address(host)
+        if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+            raise ValueError("Expected a private database address")
     # The password stays in a root-only pgpass file on the backup host.
+    pair = len(hosts) == 2
+    cert = "db-pair.crt" if pair else "primary.crt"
+    auth = "db-pair.pgpass" if pair else "backup.pgpass"
     cmd = ["docker", "run", "--rm", "-i", "--pull=never",
-           "--mount", "type=bind,src=/opt/cloudbox/private/backup.pgpass,dst=/root/.pgpass,readonly",
-           "-e", "PGHOST=" + str(ip), "-e", "PGUSER=cloudbox_backup",
+           "--mount", "type=bind,src=/opt/cloudbox/private/" + auth + ",dst=/root/.pgpass,readonly",
+           "-e", "PGHOST=" + ",".join(hosts), "-e", "PGUSER=cloudbox_backup",
            "-e", "PGDATABASE=portal", "-e", "PGCONNECT_TIMEOUT=10",
            "-e", "PGTARGETSESSIONATTRS=read-write", "-e", "PGSSLMODE=verify-full", "-e", "PGSSLROOTCERT=/ca.crt",
-           "--mount", "type=bind,src=/opt/cloudbox/private/primary.crt,dst=/ca.crt,readonly",
+           "--mount", "type=bind,src=/opt/cloudbox/private/" + cert + ",dst=/ca.crt,readonly",
            "postgres:16-alpine"]
     raw = sp.check_output(cmd + ["pg_dump", "-w", "-Fc"])
     sp.run(cmd + ["pg_restore", "-l"], input=raw, check=True, stdout=sp.DEVNULL)

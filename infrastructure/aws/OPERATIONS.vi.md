@@ -10,8 +10,11 @@ flowchart LR
     OriginTunnel --> ALB
     AppTunnel --> ALB
     ALB --> ASG["ASG 1–2 EC2 (CPU 60%)"]
-    ASG --> Primary
-    Primary -->|TLS, sync| Standby
+    ASG -->|TLS read-write| Leader
+    Leader -->|TLS, sync| Standby
+    Leader --> etcd
+    Standby --> etcd
+    Origin --> etcd
     ASG -->|multipart qua backend| S3
     Browser -->|PUT ký trước| S3
     ASG -->|blob hoàn chỉnh| S3
@@ -19,7 +22,7 @@ flowchart LR
     Origin --> CloudWatch --> SNS
 ```
 
-Origin chạy connector, sao lưu và thu thập số liệu. Launch Template 7 dùng S3 trực tiếp và hỗ trợ upload qua backend. Không quay về phiên bản 5 hoặc 6 khi NFS đã tắt. Trước khi cần quay về 6, khôi phục export, dịch vụ và quyền 2049 riêng cho nhóm app, kiểm tra mount và phiên upload dở.
+Origin chạy connector, sao lưu và thu thập số liệu. Từ Launch Template 7, ứng dụng dùng S3 trực tiếp và hỗ trợ upload qua backend. Không quay về phiên bản 5 hoặc 6 khi NFS đã tắt. Trước khi cần quay về 6, khôi phục export, dịch vụ và quyền 2049 riêng cho nhóm app, kiểm tra mount và phiên upload dở.
 
 ## Phiên Lab và cảnh báo
 
@@ -30,28 +33,46 @@ Origin chạy connector, sao lưu và thu thập số liệu. Launch Template 7 
 
 ## Dựng lại cấu hình
 
-Thư mục private và CSV nằm ngoài Git. Dùng render.py --help với thông số đã kiểm tra trong Console để tạo private/rendered. SHA256 lấy từ artifact đã xác minh. Không đặt mật khẩu vào đối số. Cài cert công khai của Primary qua kênh đã xác thực tại /opt/cloudbox/private/primary.crt trên Origin. Không sao chép server.key. Cấu hình SSM phải là SecureString. User data nền v3 tương ứng LT v4. refresh_tls.py chỉ dành cho bước nâng từ v4 sau khi đặt CLOUDBOX_REVIEWED_USER_DATA trỏ tới bản nền đã đối chiếu. Script tạo phiên bản mới và không đổi ASG. LT v5 đang dùng chứng chỉ ghim với verify-full. Gia hạn trước 15/12/2027 UTC và cập nhật cả client lẫn launch template khi thay chứng chỉ.
+Thư mục private và CSV nằm ngoài Git. Dùng render.py --help với thông số đã kiểm tra trong Console để tạo private/rendered. SHA256 lấy từ artifact đã xác minh. Không đặt mật khẩu vào đối số. Cài cert công khai của Primary qua kênh đã xác thực tại /opt/cloudbox/private/primary.crt trên Origin. Không sao chép server.key. Cấu hình SSM phải là SecureString. User data nền v3 tương ứng LT v4. refresh_tls.py chỉ dành cho bước nâng từ v4 sau khi đặt CLOUDBOX_REVIEWED_USER_DATA trỏ tới bản nền đã đối chiếu. Script tạo phiên bản mới và không đổi ASG. LT v5 đã dùng chứng chỉ ghim với verify-full. Gia hạn trước 15/12/2027 UTC và cập nhật cả client lẫn launch template khi thay chứng chỉ.
 
-Cài cloudbox_ops.py và host_metrics.py dưới /opt/cloudbox/monitor, metrics.env dưới /opt/cloudbox/private. Áp dụng replication.sql đã render trên portal bằng chủ DB, kiểm tra chỉ cloudbox_backup và chủ sở hữu gọi được hàm. Cài service/timer tương ứng trong /etc/systemd/system. Backup dùng backup-daily.py tại /usr/local/sbin/cloudbox-backup-next.py và drop-in primary.conf. Xác minh CLOUDBOX_PRIMARY trước khi bật timer, phiên bản này dừng nếu thiếu địa chỉ DB. Chạy systemctl daemon-reload rồi kiểm tra timer, journal và thời gian bản dump mới nhất.
+Cài cloudbox_ops.py và host_metrics.py dưới /opt/cloudbox/monitor, metrics.env dưới /opt/cloudbox/private. Áp dụng replication.sql đã render trên portal bằng chủ DB, kiểm tra chỉ cloudbox_backup và chủ sở hữu gọi được hàm. Cài service/timer tương ứng trong /etc/systemd/system. Backup dùng backup-daily.py tại /usr/local/sbin/cloudbox-backup-next.py và drop-in primary.conf. Xác minh CB_ORIGIN_IP và CLOUDBOX_PRIMARY trước khi bật timer, phiên bản này dừng nếu thiếu địa chỉ DB. Chạy systemctl daemon-reload rồi kiểm tra timer, journal và thời gian bản dump mới nhất.
 
 ## Khôi phục và chuyển đổi DB
 
 1. S3 giữ phiên bản cũ 30 ngày và hủy multipart bỏ dở sau 7 ngày. Bản dump lúc 02:00 Việt Nam xoay theo ngày UTC. DB và blob cùng bucket, không có bản chống xóa độc lập. Dùng restore_check.py trên Origin, với Docker, postgres:16-alpine có sẵn và quyền đọc S3. Công cụ kiểm tra SHA-256, restore vào tmpfs cô lập rồi kiểm tra mọi blob được tham chiếu. Tăng dung lượng QA nếu DB vượt giới hạn 192 MiB. Không dùng để ghi đè production.
-2. Khi mất Primary, chặn ghi và cô lập máy cũ trước khi promote. Ghi lại WAL cuối, so sánh pg_last_wal_receive_lsn() và pg_last_wal_replay_lsn(), chờ replay bắt kịp. Nếu chưa xác định phần ghi bị mất, giữ chế độ bảo trì và đánh giá RPO với chủ dữ liệu. Không cho hai Primary cùng ghi.
-3. Trên Standby đã kiểm tra, thực hiện SELECT pg_promote(true, 60), xác minh pg_is_in_recovery() là false. Cập nhật chứng chỉ đúng SAN, quyền truy cập, endpoint SSM, backup.pgpass, drop-in, metrics và LT mới. Kiểm tra TLS, số bản ghi, tệp, đơn hàng và sao lưu trước khi mở ghi. Dựng Standby mới từ Primary vừa promote. Không khởi động lại máy cũ với vai trò ghi.
-4. Nếu phải phục hồi từ dump, khôi phục sang máy mới cô lập, dựng lại role và quyền, đối chiếu từng blob với phiên bản đúng tại thời điểm backup. Chỉ chuyển đường ghi sau kiểm tra toàn vẹn. Diễn tập promote riêng, không thử trực tiếp trên DB phục vụ.
+
+
+2. Nếu phải phục hồi từ dump, khôi phục sang máy mới cô lập, dựng lại role và quyền, đối chiếu từng blob với phiên bản đúng tại thời điểm backup. Chỉ chuyển đường ghi sau kiểm tra toàn vẹn. Diễn tập promote riêng, không thử trực tiếp trên DB phục vụ.
 
 ## Phát hành và rollback
 
 CI chạy kiểm thử rồi đóng gói image linux/amd64, lưu artifact ba ngày. Xác minh sha256sum -c portal.sha256 trước khi tải lên cloudbox-release/<sha256>.gz. Dùng LT có TLS đã kiểm tra làm nền và chỉ đổi digest của image. Không chạy lại user data cũ lên production. Ghi lại LT, digest, trạng thái migration và desired trước triển khai.
 
-Lab từ chối StartInstanceRefresh. Trong cửa sổ tải thấp, đổi phiên bản LT của nhóm, tăng desired từ 1 lên 2 và giữ máy cũ. Chờ cloud-init hoàn tất, kiểm tra TLS, mount, tunnel, cả hai target healthy và probe. Nếu thất bại, khôi phục LT trước, chỉ loại máy thử sau khi máy cũ healthy. Nếu đạt, giữ máy mới khi giảm desired, kiểm tra lại phiên bản thực tế và đặt mặc định LT. Khi cần rollback sau khi máy cũ đã rời nhóm, thực hiện chu kỳ tương tự với digest trước và cấu hình TLS hiện tại. Kiểm tra tương thích schema trước rollback. Không hạ DB hoặc xóa volume để quay lui ứng dụng.
+Lab từ chối StartInstanceRefresh. Trong cửa sổ tải thấp, đổi phiên bản LT của nhóm, tăng desired từ 1 lên 2 và giữ máy cũ. Chờ cloud-init hoàn tất, kiểm tra TLS hai máy DB, S3, tunnel, cả hai target healthy và probe. Nếu thất bại, khôi phục LT trước, chỉ loại máy thử sau khi máy cũ healthy. Nếu đạt, giữ máy mới khi giảm desired, kiểm tra lại phiên bản thực tế và đặt mặc định LT. Khi cần rollback sau khi máy cũ đã rời nhóm, thực hiện chu kỳ tương tự với digest trước và cấu hình TLS hiện tại. Kiểm tra tương thích schema trước rollback. Không hạ DB hoặc xóa volume để quay lui ứng dụng.
 
-## Đồng bộ PostgreSQL và kiểm thử riêng
+## Cụm PostgreSQL do Patroni điều phối
 
-Primary dùng synchronous_commit=on và synchronous_standby_names='FIRST 1 (cloudbox_standby)'. Khi mất standby, giao dịch có thể chờ ở SyncRep. Kiểm tra pg_stat_replication, pg_stat_activity và pg_stat_wal_receiver. Khôi phục kết nối replication trước khi cho phép ghi tiếp. Nếu yêu cầu hết thời gian chờ, đối chiếu trạng thái giao dịch trước khi thử lại. Không tự hạ xuống async.
+Tên cloudbox_primary và cloudbox_standby chỉ tên máy ban đầu. Sau khi chuyển vai trò, xác định leader qua DCS, REST và SQL trước khi thao tác. Không khởi động cb-primary hoặc cb-standby cũ cùng volume cb_pg. Không chạy pg_promote, xóa khóa DCS, hạ xuống async, reinit hoặc chạy pg_resetwal để xử lý sự cố.
 
-Chạy thử trong thư mục ha trên máy Linux có Docker với quyền tạo mạng nội bộ và chown tệp tạm.
+### Kiểm tra
+
+- Trên mỗi máy DB, chạy `sudo docker exec cb-ha patronictl -c /ha/patroni.yml list -f json`. Cần một Leader và một Sync Standby cùng timeline. Kiểm tra `show-config` với cùng tham số. DCS có synchronous_mode và synchronous_mode_strict bật, synchronous_node_count bằng 1, maximum_lag_on_failover bằng 0, check_timeline bật, TTL 40 giây và loop_wait 5 giây.
+- Kiểm tra `sudo docker exec cb-ha psql -U cloud -d portal -Atc "select pg_is_in_recovery();show synchronous_commit;show synchronous_standby_names;show wal_log_hints"`. Trên leader đối chiếu pg_stat_replication, flush_lsn và replay_lsn. Trên standby xem pg_stat_wal_receiver. Trạng thái sync trong PostgreSQL chưa đủ để kết luận Patroni đã cấp quyền tiếp quản. Phải đối chiếu cả DCS.
+- Trên leader, `cat /sys/class/watchdog/watchdog0/state` phải là active. Chế độ required dùng softdog với safety_margin -1. Đây là watchdog phần mềm, không bảo đảm cô lập khi cả kernel hoặc hypervisor bị treo. Khi mất khóa có thể xảy ra khởi động lại máy DB.
+- Mỗi máy chạy cb-etcd qua 2379 và 2380, chỉ cho IP riêng của thành viên cụm. Cổng 8008 chỉ cho các máy HA qua TLS hai chiều. Origin giữ khóa cấp chứng chỉ trong /opt/cloudbox/ha/issuer. Không sao chép vào Git. Chứng chỉ node có hạn 365 ngày. Kiểm tra cả hai bộ TLS PostgreSQL và HA trước khi thay. Duy trì CA cũ trong giai đoạn đổi.
+- Hai trong ba thành viên etcd ở cùng vùng sẵn sàng. Mất cả vùng đó làm cụm không đủ đa số, không được ép promote. Nếu AWS Lab ngừng toàn bộ, không có máy nào phục vụ. Sau Start Lab, kiểm tra thời gian hệ thống, docker, softdog, quorum, leader, synchronous standby, TLS, backup và target ASG.
+- Khi không đủ bản sao, giao dịch ghi có thể chờ SyncRep. Ứng dụng hoặc người dùng có thể hết thời gian chờ trước khi biết kết quả. Đối chiếu giao dịch trước khi thử lại, đặc biệt với thanh toán. Không tự động phát lại yêu cầu ghi.
+- Khi máy cũ trở lại, Patroni có thể dùng pg_rewind. Nếu thiếu WAL hoặc không xác định được timeline, dừng phục hồi tự động, giữ nguyên dữ liệu, xác minh bản sao độc lập và điều tra trước khi dựng lại máy phụ.
+- HADegraded kiểm tra cả ba voter và vai trò qua REST. ReplicationLag yêu cầu streaming, sync và đúng máy. Cả hai chỉ số do Origin gửi. Không dùng riêng /readyz làm bằng chứng có thể ghi đồng bộ.
+
+### Tệp triển khai
+
+Các script trong ha dành cho cấu hình hiện có, không phải trình chạy lại sau reboot. Đặt CB_PRIMARY_IP, CB_STANDBY_IP, CB_ORIGIN_IP, CB_SYSTEM_ID và CB_HA_IMAGE trong tệp riêng trên máy triển khai. Xác minh system_identifier, digest image, chứng chỉ và quyền trước mọi thao tác. Các script cần Linux, Docker và Python 3.
+
+1. voter.py request tạo CSR trên từng máy. Kiểm tra hash trước khi dùng voter.py issue trên Origin. Chỉ phân phối CA công khai và chứng chỉ tương ứng. Dùng voter.py start rồi health kèm tên máy origin, primary hoặc standby.
+2. member.py chuẩn bị cấu hình cho primary hoặc standby đang chạy. watchdog.sh thiết lập thiết bị trước docker. adopt.sh thực hiện bàn giao một lần, có kiểm tra trước khi dừng máy cũ. Chỉ nhận bàn giao máy phụ khi leader đã được xác minh. Các tệp cấu hình ban đầu lưu trong /opt/cloudbox/ha/adopted, không chứa bản sao dữ liệu. Không phục hồi cấu hình cũ khi timeline đã đổi.
+3. ha_template.py tạo phiên bản ứng dụng lấy LT 7 làm nền. Phải có db-pair.crt gồm hai chứng chỉ PostgreSQL, db-pair.pgpass gồm hai dòng đúng IP với quyền 0600 trên Origin. render.py --ha-origin tạo settings cho backup và metrics. CLOUDBOX_PRIMARY chứa hai địa chỉ cách nhau bằng dấu phẩy. Chọn read-write, verify-full. Thay đổi địa chỉ cần cập nhật cả SAN, DCS, SG, pg_hba, pgpass, LT và giám sát.
+4. Kiểm thử tách biệt với `python3 ha/test_settings.py`. Từ thư mục ha trên máy Linux kiểm thử riêng với Docker:
 
 ~~~sh
 docker build -t cloudbox-patroni:qa .
@@ -60,4 +81,4 @@ python3 rehearse.py
 QA_PAUSE=1 python3 rehearse.py
 ~~~
 
-Đây là cụm tạm độc lập. Chưa bật tự chuyển vai trò trên dữ liệu thật. Trước khi chuyển, cần kiểm tra cô lập primary cũ, quorum qua TLS, kết nối ứng dụng và backup tới đúng leader, khôi phục sau đổi timeline và sau khi Lab bật lại. Không dùng thông tin xác thực, mạng HTTP hoặc quy tắc trust của bài thử trên các máy thật.
+Mạng HTTP trong bài thử chỉ dùng trong Docker nội bộ và không mở cổng ra ngoài.

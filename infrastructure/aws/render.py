@@ -9,7 +9,15 @@ base = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 for key in ("primary", "standby", "nfs", "bucket", "alb", "subnets", "sha256"):
     parser.add_argument("--" + key, required=True)
+parser.add_argument("--ha-origin", help="Enable HA output using the private Origin address")
 args = vars(parser.parse_args())
+origin = args.pop("ha_origin")
+if origin:
+    addresses = [ipaddress.IPv4Address(ip) for ip in [origin,args["primary"],args["standby"]]]
+    if len(set(addresses)) != 3 or any(not ip.is_private or ip.is_loopback or ip.is_link_local
+                                        or ip.is_unspecified or ip.is_reserved for ip in addresses):
+        parser.error("expected three distinct private HA addresses")
+args["db_hosts"] = args["primary"] + (","+args["standby"] if origin else "")
 for key in ("primary", "standby", "nfs"):
     if not ipaddress.IPv4Address(args[key]).is_private:
         parser.error("expected private DB/NFS IP")
@@ -30,4 +38,5 @@ for src in (base / "templates").glob("*.in"):
     if "@@" in contents:
         raise ValueError(src.name)
     (out / src.stem).write_bytes(contents.encode())
-(out / "metrics.env").write_text("CLOUDBOX_PRIMARY=" + args["primary"] + "\n")
+(out / "metrics.env").write_text("CLOUDBOX_PRIMARY=" + args["db_hosts"] + "\n" +
+                                  ("CB_ORIGIN_IP=" + origin + "\n" if origin else ""))
