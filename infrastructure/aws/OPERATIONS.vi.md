@@ -109,3 +109,11 @@ Nếu cần cứu hộ sau khi đã kiểm tra HA nhưng công cụ lỗi, đặ
 CloudBox-ASGLaunchAttempts theo dõi số lần ASG bắt đầu tạo EC2 trong 15 phút, lấy mẫu mỗi phút từ Origin. Từ 3 lần sẽ báo CloudWatch/SNS. Khi Origin tắt, số liệu này cũng dừng. Không có người nhận email.
 
 Chỉ chạy benchmark_alb.py trên Origin trong cửa sổ kiểm thử riêng khi có hai máy ứng dụng khỏe, Min/Desired/Max 2/2/2 và tài khoản thử dạng cb-qa-…@example.invalid. Chạy từ thư mục nhà, tệp qa-devices/account quyền 0600 gồm email và mật khẩu thử cách nhau bằng khoảng trắng. Chạy benchmark_report.py sau khi CloudWatch có đủ dữ liệu. Nếu tiến trình bị ngắt, kiểm tra thuật toán và trả ASG về 1/1/2. Hủy các upload thử còn chờ, thu hồi phiên, xóa đúng dữ liệu thử và tệp xác thực thử.
+
+## Kinh nghiệm vận hành LT 12 ngày 17/12/2026
+
+AWS Ready có thể xuất hiện trước khi EC2 chạy. Sau Start Lab, kiểm tra đúng tài khoản, vùng, trạng thái cloudbox-app-01 và hai DB. Nếu vẫn Stopped sau khi phiên ổn định, khởi động ba máy đó và kiểm tra IP mới của Origin bằng Console. Giữ xác minh khóa máy chủ SSH. Không khởi động thủ công máy ứng dụng thuộc ASG.
+
+Khi có bản ghi bảo trì, chờ cloudbox-lab-resume.service kiểm tra HA. Nếu ReplicationLag là 99999, đọc nhật ký cloudbox-metrics.service và kiểm tra vai trò Patroni trước. Chờ lần thử lại sau 60 giây. Không ép promote. Khi nhóm đã chạy, kiểm tra đúng LT, target healthy, /login, /readyz, đăng nhập và tải lại một tệp có SHA-256.
+
+Target group cloudbox-tg dùng least_outstanding_requests. Nếu thông lượng giảm, lỗi tăng hoặc độ trễ xấu đi khi có hai target cùng cấu hình, đổi thuộc tính load_balancing.algorithm.type về round_robin và kiểm tra lại. Xem [số liệu và quy trình quay lui LT](../../artifacts/qa/cloudbox-aws-2026-12-17.md).

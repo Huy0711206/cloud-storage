@@ -1,5 +1,9 @@
 # Tiến độ CloudBox
 
+## 17/12/2026 — LT 12 và khôi phục sau End Lab
+
+Đã triển khai d6346bb, xác minh tự tăng 1 → 2 → 1 và chuyển sang Least Outstanding Requests sau khi p95 giảm 18,90% ở 10 yêu cầu/giây. Khi AWS Ready hãy kiểm tra Origin cùng hai DB đã chạy. [Kết quả, giới hạn và cách quay lui](artifacts/qa/cloudbox-aws-2026-12-17.md).
+
 ## 16/12/2026 — Phiên thiết bị, vòng đời Lab và đo ALB
 
 LT 11 đã triển khai. Người dùng đăng nhập lại một lần, quản lý phiên tại Tài khoản & bảo mật. ASG trở về 1/1/2, giữ Round Robin sau 6 lượt đo. Xem [báo cáo](artifacts/qa/cloudbox-sessions-2026-12-16.md) và [quy trình tắt ASG trước End Lab](infrastructure/aws/OPERATIONS.vi.md). Website vẫn dùng cookie ký. JWT dành cho ứng dụng khách độc lập trong tương lai, Weighted Target Groups dành cho lần phát hành Canary khi cần.
