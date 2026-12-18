@@ -1,5 +1,4 @@
 name: CloudBox checks
-
 on:
   pull_request:
   workflow_dispatch:
@@ -8,13 +7,37 @@ on:
 
 permissions:
   contents: read
+concurrency:
+  group: cloudbox-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/development/ci_scope.py
+      - name: Documentation and credential guards
+        shell: pwsh
+        run: ./scripts/development/check.ps1 -Mode Docs -PythonExecutable python3
+
+  check:
+    needs: scope
+    if: needs.scope.outputs.scope != 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16-alpine
+        image: ${{ needs.scope.outputs.scope == 'full' && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_DB: cloudbox_qa
           POSTGRES_PASSWORD: disposable-ci
@@ -25,48 +48,56 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
+          cache: pip
+          cache-dependency-path: scripts/development/qa.lock
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: apps/portal/frontend/package.json
-      - name: Install backend test dependencies
-        run: python -m pip install -r apps/portal/backend/requirements-test.txt
-      - name: Check CloudBox
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: |
+            apps/portal/frontend/pnpm-lock.yaml
+            scripts/development/lint/pnpm-lock.yaml
+      - name: Locked test tools and dependencies
+        run: |
+          python -m pip install -r scripts/development/qa.lock
+          python -m pip check
+      - name: Local checks
         shell: pwsh
-        run: ./scripts/development/check.ps1
-      - name: Install browser test dependencies
-        run: |
-          python -m pip install -r scripts/development/browser-requirements.txt
-          python -m playwright install --with-deps chromium
-      - name: Test the built Portal in Chromium
-        run: |
-          docker build --platform linux/amd64 -t cloudbox-portal:ci ./apps/portal
-          python -X utf8 scripts/development/check-browser.py --image cloudbox-portal:ci
-      - name: Check deployment script syntax
-        run: |
-          bash -n scripts/operations/release-aws-portal.sh
-          bash -n scripts/operations/s3-cutover.sh
-          for script in infrastructure/aws/*.sh infrastructure/aws/ha/*.sh; do bash -n "$script"; done
-          python -m pytest -q infrastructure/aws/ha/test_settings.py infrastructure/aws/test_lab_capacity.py
-          node apps/portal/frontend/tests/direct-resume.mjs
-          python -W error -m compileall -q infrastructure/aws -x '/private/'
-          python -m json.tool infrastructure/aws/cloudbox-qa-scaling.json >/dev/null
-      - name: Test concurrent operations against disposable PostgreSQL
-        working-directory: apps/portal/backend
+        run: ./scripts/development/check.ps1 -Mode ${{ needs.scope.outputs.scope == 'frontend' && 'Frontend' || 'Local' }}
+      - name: Disposable PostgreSQL including S3 concurrency
+        if: needs.scope.outputs.scope == 'full'
+        shell: pwsh
         env:
-          CLOUDBOX_DISPOSABLE_PG: "1"
           TEST_POSTGRES_URL: postgresql+psycopg2://postgres:disposable-ci@127.0.0.1/cloudbox_qa
-        run: python -m pytest -q -m postgres
-      - name: Rehearse PostgreSQL failover on a separate internal network
+        run: ./scripts/development/check.ps1 -Mode Integration -DisposablePostgres
+      - name: Browser checks against release image
+        run: |
+          python -m playwright install --with-deps chromium
+          pwsh -NoProfile -File scripts/development/check.ps1 -Mode Browser
+      - name: Rehearse PostgreSQL failover
+        if: needs.scope.outputs.scope == 'full'
         timeout-minutes: 4
         run: bash infrastructure/aws/rehearse-failover.sh
+      - name: Attach QA results and masked failure screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/harness/*.xml
+            artifacts/harness/browser/*.png
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Package tested image and checksum
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && needs.scope.outputs.scope == 'full'
         run: |
           set -eo pipefail
           docker tag cloudbox-portal:ci cloud-storage-portal:native
@@ -74,7 +105,7 @@ jobs:
           sha256sum portal.tar.gz > portal.sha256
           sha256sum -c portal.sha256
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && needs.scope.outputs.scope == 'full'
         with:
           name: cloudbox-linux-amd64-${{ github.sha }}
           path: |

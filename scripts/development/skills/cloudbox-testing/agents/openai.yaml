@@ -1,0 +1,4 @@
+interface:
+  display_name: "CloudBox Testing"
+  short_description: "Chọn kiểm thử cô lập và đánh giá kết quả"
+  default_prompt: "Dùng $cloudbox-testing để chọn kiểm thử cô lập cho thay đổi luồng upload."

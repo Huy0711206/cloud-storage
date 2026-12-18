@@ -6,7 +6,8 @@ param(
     [string]$Mode = 'Local',
     [string]$BaseRef,
     [switch]$DisposablePostgres,
-    [switch]$UseBuiltImage
+    [switch]$UseBuiltImage,
+    [switch]$LocalBrowser
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -16,6 +17,7 @@ if (!$PythonExecutable) {
 }
 $python = (Get-Command $PythonExecutable -CommandType Application | Select-Object -First 1).Source
 $report = Join-Path $repoRoot 'artifacts/harness'
+if ($LocalBrowser -and ($Mode -ne 'Browser' -or $UseBuiltImage)) {throw '-LocalBrowser requires Browser without -UseBuiltImage'}
 $needsPg = $Mode -in 'Full','Integration'
 if ($needsPg -and (!$DisposablePostgres -or !$env:TEST_POSTGRES_URL)) {
     throw 'Supply TEST_POSTGRES_URL for an empty local cloudbox_qa and -DisposablePostgres. Its tables will be reset.'
@@ -59,7 +61,7 @@ function Test-CloudDocs {
 function Test-CloudFrontend([switch]$Fast) {
     $tool='scripts/development/lint'
     $eslint="$tool/node_modules/eslint/bin/eslint.js"
-    if (!(Test-Path $eslint)) {
+    if (!$Fast -or !(Test-Path $eslint)) {
         Invoke-CloudStep 'ESLint install' pnpm @('--dir',$tool,'install','--frozen-lockfile','--ignore-scripts')
     }
     Invoke-CloudStep 'ESLint' node @($eslint,'--config',"$tool/eslint.config.mjs",'apps/portal/frontend/src','apps/portal/frontend/tests','apps/portal/frontend/vite.config.ts')
@@ -95,11 +97,12 @@ try {
     $quick = $Mode -eq 'Quick'
     if ($Mode -in 'Docs','Local','Full','Quick') {Test-CloudDocs}
     $code = $changes | Where-Object {$_ -notmatch '\.md$'}
-    $wide = $quick -and ($code -match '^(scripts/|\.github/|ruff\.toml|apps/portal/Dockerfile)')
+    $wide = $quick -and ($code -match '^(scripts/|\.github/|ruff\.toml|apps/portal/Dockerfile|docker-compose|\.githooks/)')
     $backend = $Mode -in 'Backend','Local','Full'
     $infra = $Mode -in 'Infra','Full','Local' -or $wide -or ($quick -and ($code -match '^infrastructure/'))
     $smoke = $quick -and ($wide -or ($code -match '^apps/portal/backend/'))
     if ($backend -or $infra -or $smoke -or ($quick -and !$changes)) {
+        Invoke-CloudStep 'Skills' $python @('scripts/development/install_skills.py')
         Invoke-CloudStep 'Ruff' $python @('-m','ruff','check','apps/portal/backend','scripts/development','infrastructure/aws')
         Invoke-CloudTests 'architecture' @('scripts/development/test_harness.py')
     }
@@ -108,6 +111,7 @@ try {
         foreach ($script in (git ls-files -- 'scripts/operations/*.sh' 'infrastructure/aws/*.sh')) {
             Invoke-CloudStep $script $bash @('-n',$script)
         }
+        Invoke-CloudStep 'AWS Python syntax' $python @('-W','error','-m','compileall','-q','infrastructure/aws','-x','[\\/]private[\\/]')
         Invoke-CloudStep 'Template JSON' $python @('-c','import json; json.load(open("infrastructure/aws/cloudbox-qa-scaling.json", encoding="utf8"))')
         Invoke-CloudTests 'infra' @('infrastructure/aws/ha/test_settings.py','infrastructure/aws/test_lab_capacity.py')
     }
@@ -132,7 +136,11 @@ try {
     if ($Mode -in 'Local','Full','Frontend' -or $wide -or ($quick -and ($code -match '^(apps/portal/frontend|packages/)'))) {
         Test-CloudFrontend -Fast:$quick
     }
-    if ($Mode -in 'Browser','Full') {
+    if ($LocalBrowser) {
+        $params = @('scripts/development/check-browser.py','--local')
+        if ($IsWindows) {$params += @('--channel','msedge')}
+        Invoke-CloudStep 'Local browser' $python $params
+    } elseif ($Mode -in 'Browser','Full') {
         if (!$UseBuiltImage) {Invoke-CloudStep 'Image' docker @('build','--platform','linux/amd64','-t','cloudbox-portal:ci','./apps/portal')}
         Invoke-CloudStep 'Browser' $python @('scripts/development/check-browser.py','--image','cloudbox-portal:ci')
     }

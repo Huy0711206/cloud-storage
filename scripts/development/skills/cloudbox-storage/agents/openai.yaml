@@ -1,0 +1,4 @@
+interface:
+  display_name: "CloudBox Storage"
+  short_description: "Truy vết S3 Multipart, quyền kho và quota"
+  default_prompt: "Dùng $cloudbox-storage để truy vết start_upload đến khi hoàn thành S3 Multipart."
