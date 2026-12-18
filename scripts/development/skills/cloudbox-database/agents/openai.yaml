@@ -1,0 +1,4 @@
+interface:
+  display_name: "CloudBox Database"
+  short_description: "Kiểm tra PostgreSQL, Patroni và phục hồi"
+  default_prompt: "Dùng $cloudbox-database để đối chiếu vòng đời WebSession và điều kiện phục hồi DB."

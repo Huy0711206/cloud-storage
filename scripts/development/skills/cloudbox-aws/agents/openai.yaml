@@ -1,0 +1,4 @@
+interface:
+  display_name: "CloudBox AWS"
+  short_description: "Chẩn đoán Lab, ALB và Auto Scaling"
+  default_prompt: "Dùng $cloudbox-aws để kiểm tra nguyên nhân 503 sau Start Lab ở chế độ chỉ đọc."

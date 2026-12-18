@@ -1,0 +1,4 @@
+interface:
+  display_name: "CloudBox Security"
+  short_description: "Rà soát phiên, CSRF và quyền truy cập"
+  default_prompt: "Dùng $cloudbox-security để rà soát xử lý Origin và CSRF qua mã và test cô lập."

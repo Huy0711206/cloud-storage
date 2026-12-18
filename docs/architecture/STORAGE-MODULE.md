@@ -1,5 +1,7 @@
 # Kho tệp — phạm vi và giao dịch tải lên
 
+> Phần filesystem và danh sách nơi gọi phản ánh đợt refactor tháng 11. Với AWS hiện tại, xem [luồng S3 và metadata](PROJECT-STRUCTURE.md).
+
 Quyết định triển khai ngày 09/11/2026; xem [ADR-0001](../adr/0001-storage-scope-and-upload-transactions.md) và [ngôn ngữ nghiệp vụ](../../GLOSSARY.md). Giữ nguyên `features/storage`, URL và schema; không thêm thư viện hoặc ứng dụng triển khai riêng.
 
 ```mermaid
@@ -52,7 +54,7 @@ Database và filesystem không cùng ACID. Nếu commit trả lỗi nhưng kết
 | `billing/service.py`, `billing/routes.py`, `administration/routes.py` | `storage/service.py:sync_quota` tương thích giữ nguyên; thanh toán không đổi |
 | Frontend personal/team/request, `app.main:app`, Dockerfile | URL, payload, entrypoint, static bundle và dependencies giữ nguyên |
 
-Kiểm thử mặc định gồm hành vi qua HTTP và interface dùng SQLite/tệp riêng; PostgreSQL đồng thời chỉ chạy trên `cloudbox_qa`. Xem [bằng chứng](../../artifacts/qa/storage-refactor-2026-11-09.md).
+Kiểm thử mặc định gồm hành vi qua HTTP và interface dùng SQLite/tệp riêng; PostgreSQL đồng thời chỉ chạy trên `cloudbox_qa`.
 
 ## Danh mục cho đợt sau — chưa xóa hoặc gộp
 
@@ -61,6 +63,6 @@ Kiểm thử mặc định gồm hành vi qua HTTP và interface dùng SQLite/t�
 | Upload frontend | `NativeFilesPage.tsx` và `CollaborationPages.tsx` cùng điều phối start/chunk/complete/abort nhưng khác folder, progress, quyền và unmount. Cần thiết kế seam hẹp, thử hủy/đổi màn/phản hồi cũ trước khi hợp nhất. |
 | Render trang chủ/tổng quan | `PortalApp.tsx` truyền LandingPage/OverviewPage vào AppShell; AppShell còn renderer mặc định PublicPage/DashboardPage. LandingPage thực sự dùng PublicPage, không phải toàn bộ là mã thừa. Cần đối chiếu entrypoint, lazy import và preview trước khi bỏ fallback. |
 | Tương thích quota | `billing/service.py` vẫn import `storage/service.py:sync_quota`; đây là đường gọi đang dùng, không xóa chỉ vì Nextcloud đã ngừng. Cần tách ý nghĩa quota_synced khỏi giao dịch thanh toán ở lượt riêng. |
-| Legacy/mã tham khảo | Source gateway/Mailpit/Nextcloud và CLI/build/test riêng đã được duyệt xóa ngày10/11/2026; xem [manifest](../../artifacts/qa/deadcode-cleanup-manifest.json). Template fallback và importer vẫn có consumer nên giữ. Lịch sử tài liệu được gắn nhãn riêng; không xem đó là lệnh vận hành. |
+| Legacy/mã tham khảo | Source gateway/Mailpit/Nextcloud và CLI/build/test riêng đã được duyệt xóa ngày10/11/2026. Template fallback và importer vẫn có consumer nên giữ. Lịch sử tài liệu được gắn nhãn riêng; không xem đó là lệnh vận hành. |
 
 Đợt này tăng depth của module Kho: caller chỉ nêu thao tác, actor và phạm vi. Locality nằm ở quy tắc truy cập chung; leverage nằm ở một vòng đời phục vụ ba adapter. Deletion test đạt ở việc bỏ lifecycle/commit và kiểm tra phạm vi lặp trong caller, không phải đổi tên hoặc di chuyển toàn bộ cây nguồn.

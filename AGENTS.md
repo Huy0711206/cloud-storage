@@ -1,21 +1,33 @@
-# CloudBox maintainer context
+# CloudBox — hướng dẫn làm việc
 
-Read README.md and PROGRESS.md first. Production moved to AWS Academy EC2 on 10/11/2026 after explicit user approval; see docs/operations/AWS-ACADEMY.md. EC2 /opt/cloudbox uses infrastructure/aws Compose sources (db/portal/tunnel), with secrets entered directly by the user on EC2. Laptop Portal is stopped and its data is a retained cutover source, not an active replica. Do not restart it or switch DNS back without migrating newer AWS writes. Academy session/budget limits still apply. The user's approved 09/11/2026 native-storage migration supersedes historical Nextcloud/tunnel-off design decisions.
+Đọc một dòng phù hợp bên dưới, mở đúng mục và kiểm tra mã hoặc cấu hình liên quan. Chỉ mở rộng khi có phụ thuộc hay mâu thuẫn. Không nạp cả README, PROGRESS, lịch sử hoặc thư mục QA theo mặc định.
 
-- One public CloudBox origin: cloudbox.rachiba.top. Portal owns native file operations and uses PostgreSQL + persistent cloudbox_data. No iframe/proxy/SSO dependency on Nextcloud.
-- Preserve root Compose project/volume/network identity and all identities, hashes, plans, orders and payment history. Never down -v or recreate a database to solve paths.
-- Legacy Nextcloud/Mailpit/gateway SOURCE and tooling were retired by explicit user approval on10/11/2026. Retain original data/volumes/database read-only; never start old services to solve CloudBox issues.
-- Do not enable Docker/CloudBox autostart, purchase services or deploy AWS without user instructions.
-- Features separate auth/accounts/storage/billing/payments/admin. Billing owns price/expiry, payments owns signing/idempotency and atomic activation, storage enforces current plan directly.
-- Runtime entrypoint app.main:app. API file routes enforce server-side ownership and source-origin checks; OTP/reset codes and credentials must never reach logs/output.
-- Keep private .env/.online/.runtime/.unified-backup out of Git/output. Never overwrite user environment settings with examples.
-- Use disposable SQLite/fake mail/payment for default tests; concurrency tests only on an explicitly disposable cloudbox_qa PostgreSQL database. Production migration source is read-only and requires checksum/ownership/commerce proof before cutover.
-- Preserve pricing UI and DB prices. Canonical design tokens/fonts: packages/design-system. Do not change dependencies merely to silence warnings.
-- Keep migration/rehearsal/models/source-data tests; legacy gateway-specific tests were retired with their features. Do not delete uncertain remaining code or original source volumes; no new backups.
-- Update PROGRESS/docs and artifacts/qa for material changes; distinguish real SMTP acceptance from user-confirmed inbox delivery and real transactions from mocks.
+| Nhiệm vụ | Điểm bắt đầu |
+|---|---|
+| Tiếp tục công việc | Mục mới nhất liên quan trong [PROGRESS](PROGRESS.md), rồi git status và diff |
+| Kiến trúc, dữ liệu, quyết định | [Bản đồ dự án](docs/architecture/PROJECT-STRUCTURE.md), chọn đúng tiêu đề |
+| Sửa frontend hoặc backend | [Phát triển](docs/development/DEVELOPMENT.md), mục tương ứng và test gần tính năng |
+| Kho, quota, quyền nhóm | [Kho tệp](docs/architecture/STORAGE-MODULE.md) và ADR liên kết. Giá và quyền lợi ở [README](README.md) |
+| Giao diện | [Thiết kế](docs/design/DESIGN-SYSTEM.md) và packages/design-system |
+| AWS, HA, backup, phát hành | [Vận hành AWS](infrastructure/aws/OPERATIONS.vi.md), đọc mục LT 12 trước các bước cũ |
 
-- 09/11/2026 plan-benefits approval: latest user request restores catalog quotas 5/100/500/2048 GiB for existing users too; prices unchanged. Compose shared STORAGE_POOL_LIMIT_BYTES=20 GiB. Preserve data on limit/downgrade, deny growth; do not infer host capacity from Docker virtual df. New version policies are additive and do not expire imported history. Team sponsor personal+team data share the same plan quota; personal APIs must reject all group namespaces. Keep test-only PostgreSQL cloudbox_qa isolated.
+## Giới hạn an toàn
 
-- Current layout: apps/portal only; main frontend build only. No legacy source/build/compatibility CLI remains. One-off quota restoration remains scripts/operations/one-off/restore-plan-quotas.py; never run as QA. See artifacts/qa/deadcode-cleanup-2026-11-10.md.
+- Production tại cloudbox.rachiba.top dùng ASG, PostgreSQL HA và S3. Xác minh trạng thái thật trước thao tác. Không triển khai, mua dịch vụ, đổi DNS, bật tự khởi động hay tạo thêm bản sao dữ liệu ngoài phạm vi được giao.
+- Giữ nguyên project, network, volume Compose, dữ liệu, định danh, hash, giá, lịch sử đơn và thanh toán. Không down -v, reset Lab, tạo lại DB hoặc xóa mã chưa rõ vai trò. Giữ nguồn laptop và Nextcloud chỉ đọc, không khởi động lại. Chuyển nguồn cần đối chiếu checksum, quyền và giao dịch, kể cả các ghi mới trên AWS.
+- Không đưa private/, .env, .online, .runtime, .unified-backup, CSV riêng, khóa, OTP, cookie hoặc mã reset vào Git, log, báo cáo hay chỉ mục. Không ghi đè cấu hình người dùng bằng ví dụ.
+- Test mặc định dùng SQLite tạm, mail và thanh toán giả. Test đồng thời chỉ trên PostgreSQL cloudbox_qa dùng một lần. Không chạy scripts/operations/one-off để QA. Giữ test di trú, diễn tập và dữ liệu nguồn.
+- API tệp kiểm tra quyền và Origin phía server. Kho cá nhân từ chối namespace nhóm. Chủ tài trợ chịu quota cá nhân và nhóm. Khi hạ gói giữ dữ liệu, chặn tăng vượt hạn mức, không tự hết hạn lịch sử nhập. Không suy dung lượng thực từ df trong Docker.
+- Billing quản lý giá và hạn dùng. Payments kiểm chữ ký, chống xử lý lặp và kích hoạt nguyên tử. Storage kiểm gói hiện hành. Giữ giá hiển thị khớp DB. Không đổi dependency chỉ để tắt cảnh báo.
 
-- Current operating/development instructions: docs/operations/OPERATIONS.md and docs/development/DEVELOPMENT.md; rollback/refactor/design snapshots with history banners are not runnable current instructions. Dependency locking and a consolidated pre-deploy command are proposed only, not implemented.
+## Tiêu chí hoàn thành
+
+Từ gốc repo dùng [check.ps1](scripts/development/check.ps1) với -Mode Docs cho Markdown, Quick -BaseRef main khi đang sửa, Backend hoặc Frontend theo phạm vi, Infra cho script AWS. Xem [điều kiện DB và Docker](docs/development/DEVELOPMENT.md) trước Integration, Browser hoặc Full. Không dùng DB thật. Với quyền hoặc dữ liệu, kiểm tra cả ca từ chối và tính toàn vẹn. Khi thay đổi runtime, ghi rõ cách phát hiện lỗi và quay lui. Trước bàn giao, xem Git diff, ghi lệnh và số test đạt, lỗi, bỏ qua, tách local khỏi CI và triển khai. Không báo đạt cho bước chưa chạy.
+
+## Công cụ và bàn giao
+
+Chọn một Skill theo vấn đề chính nếu đã cài trong ~/.codex/skills. AWS và ASG dùng $cloudbox-aws, schema và HA dùng $cloudbox-database, tệp và quota dùng $cloudbox-storage, xác thực và quyền dùng $cloudbox-security, QA và CI dùng $cloudbox-testing. Khi phiên chưa nhận diện Skill, chỉ đọc SKILL.md tương ứng nếu có. Trên máy mới dùng scripts/development/install_skills.py --install theo hướng dẫn phát triển hoặc tra bảng đầu trang.
+
+Tra cứu symbol bằng graphify def sau khi [kiểm tra chỉ mục](docs/development/DEVELOPMENT.md#graphify). Đối chiếu kết quả với source. Nếu thiếu hoặc cũ, dùng git grep theo đường dẫn hẹp. Không chạy extract trên toàn repo, gửi source hoặc cài công cụ ngoài yêu cầu.
+
+Thay đổi đáng kể thì cập nhật đúng tài liệu gốc và ghi mốc ngắn vào PROGRESS. Đặt bằng chứng thử ở artifacts/qa khi cần. Phân biệt mô phỏng, AWS thực, SMTP chấp nhận và người nhận xác nhận. Báo cáo rõ phần chưa kiểm chứng.

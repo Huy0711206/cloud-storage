@@ -2,90 +2,22 @@
 
 CloudBox là website lưu trữ tệp, quản lý tài khoản và gói dịch vụ tại **https://cloudbox.rachiba.top**. Website hiện chạy trên **AWS Academy EC2**, không còn phục vụ từ laptop.
 
-## 1. Muốn mở web thì làm gì?
+## Mở CloudBox
 
-1. Vào [AWS Academy sinh viên](https://awsacademy.instructure.com/login/canvas).
-2. Chọn **AWS Academy Lab Project – Cloud Web Application Builder** → **Modules** → **Lab Instructions: Building a Highly Available, Scalable Web Application**.
-3. Bấm **Start Lab**, chờ AWS màu xanh và máy **cloudbox-app-01** khởi động xong.
-4. Mở **https://cloudbox.rachiba.top**.
+1. Nếu phiên đang hoạt động, mở [CloudBox](https://cloudbox.rachiba.top). Không cần bật Docker Desktop trên PC.
+2. Nếu Lab đã dừng, vào [AWS Academy](https://awsacademy.instructure.com/login/canvas), chọn **AWS Academy Lab Project – Cloud Web Application Builder** → **Modules** → **Lab Instructions: Building a Highly Available, Scalable Web Application** → **Start Lab**.
+3. Khi AWS báo Ready, làm theo mục **Kinh nghiệm vận hành LT 12** trong [hướng dẫn AWS](infrastructure/aws/OPERATIONS.vi.md). Kiểm tra Origin, hai máy DB và tình trạng ứng dụng qua ASG. Không tự bật máy ứng dụng thuộc ASG.
 
-**Không cần bật Docker Desktop trên laptop.** Nếu phiên lab vẫn hoạt động và web đã lên, chỉ cần mở tên miền; không Start Lab lại mỗi lần truy cập. Website tiếp tục chạy khi tắt laptop nếu EC2 và lab còn hoạt động.
+Khi muốn dừng phiên, làm theo quy trình End Lab trong cùng hướng dẫn. Đóng tab không dừng Lab. Không bấm Reset. Các bài tập dùng chung ngân sách, ổ đĩa có thể tiếp tục tính phí khi máy dừng.
 
-Các dịch vụ trên EC2 đã cấu hình tự khởi động. Nếu container từng bị dừng thủ công hoặc khởi động lỗi, làm theo mục 3. Đây không phải cam kết mọi lần bật lab đều thành công mà không cần kiểm tra.
+## Kiến trúc và triển khai
 
-Khi kết thúc sử dụng, bấm **End Lab** để kết thúc phiên. Đóng tab hoặc tắt laptop không phải dừng lab. **Không bấm Reset**. Start Lab có thể bật lại cả các máy bài tập khác và dùng chung ngân sách; ổ đĩa vẫn có thể tính phí khi máy dừng. Academy có giới hạn phiên/ngân sách/ngày kết thúc, chưa phải hosting hoạt động liên tục 24/7.
+Ứng dụng chạy trong Auto Scaling Group phía sau ALB. PostgreSQL quản lý metadata, quyền và giao dịch. Nội dung file và phiên bản trên AWS nằm trong S3 riêng tư. Compose ở gốc dành cho local.
 
-## 2. Docker nằm trên máy nào?
+Xem [sơ đồ, xử lý sự cố và phát hành](infrastructure/aws/OPERATIONS.vi.md) hoặc [bản đồ dữ liệu và quyết định kỹ thuật](docs/architecture/PROJECT-STRUCTURE.md).
 
-| Nơi | Vai trò | Có cần bật để dùng web? |
-|---|---|---|
-| **EC2 cloudbox-app-01** | Docker Engine chạy website, PostgreSQL và tunnel | **Có**; được thiết lập khởi động cùng máy |
-| **Laptop Windows** | Docker Desktop phục vụ lập trình hoặc đóng gói bản cập nhật | **Không**; chỉ mở khi cần làm các việc đó |
 
-Trên EC2, Docker chạy ba **container** (dịch vụ):
-
-- **portal:** giao diện và API CloudBox.
-- **db:** PostgreSQL, giữ tài khoản, gói, đơn hàng và thông tin tệp.
-- **tunnel:** nối tên miền Cloudflare tới Portal.
-
-Bản AWS hiện lưu nội dung tệp và phiên bản trong bucket **Amazon S3 riêng tư**. PostgreSQL trên EC2 quản lý thông tin tệp, quyền truy cập và hạn mức. Ổ EC2 lưu phần tải lên chưa hoàn tất và dữ liệu nguồn đã giữ lại khi chuyển kho. Bản chạy trên laptop mặc định lưu trên ổ đĩa. Tổng hạn mức dùng chung vẫn là **20 GiB**. [Quy trình chuyển kho và quay lại](docs/operations/S3-MIGRATION.md)
-
-**Image** là bản đóng gói ứng dụng; **volume** là nơi giữ dữ liệu; **Compose** là cấu hình các dịch vụ. Thay container Portal không có nghĩa xóa volume.
-
-Luồng truy cập: **trình duyệt → Cloudflare → tunnel trên EC2 → CloudBox**. Laptop không nằm trong luồng này. Root `start-local.ps1/.cmd` chỉ là công cụ local, không bật hoặc triển khai website AWS.
-
-## 3. Máy EC2 đã Running nhưng web chưa lên
-
-Mở **AWS → EC2 → Instances**, kiểm tra đúng máy `cloudbox-app-01` tại vùng **us-east-1 (N. Virginia)**. Chờ máy hoàn tất kiểm tra trạng thái.
-
-Nếu vẫn lỗi, SSH vào EC2 theo [hướng dẫn AWS](docs/operations/AWS-ACADEMY.md). **Chỉ chạy các lệnh Bash sau trên EC2**, không chạy trong PowerShell laptop:
-
-```bash
-cd /opt/cloudbox
-sudo docker compose -f compose.aws.yml -f compose.tunnel.yml ps
-```
-
-Mong đợi: `portal` và `db` là `healthy`, `tunnel` là `Up`. Nếu các dịch vụ đang dừng, bật lại bằng:
-
-```bash
-sudo docker compose -f compose.aws.yml -f compose.tunnel.yml up -d --wait
-curl -fsS http://127.0.0.1:8000/healthz
-```
-
-Kết quả kiểm tra ứng dụng cần là `{"status":"ok"}`. Nếu Docker chưa chạy, SSH bị timeout hoặc thiếu volume/config, xem bảng xử lý trong [hướng dẫn AWS](docs/operations/AWS-ACADEMY.md). Không cài lại database hoặc tạo kho trống để chữa lỗi.
-
-## 4. Muốn đưa bản sửa lên web
-
-**Chỉ làm khi sửa ứng dụng; không làm mỗi lần mở web hoặc chỉ sửa README.** Việc sửa mã trên laptop chưa thay đổi website AWS.
-
-1. **Laptop:** sửa mã và kiểm thử bằng dữ liệu riêng.
-2. **Laptop:** mở Docker Desktop, build image mới từ `apps/portal`, rồi xuất image thành tệp `.tar`.
-3. **Laptop → EC2:** chuyển image bằng SCP, đối chiếu SHA-256.
-4. **EC2:** nạp image, đặt tên image mà Compose đang dùng.
-5. **EC2:** cập nhật **riêng portal**, giữ nguyên `db`, `tunnel`, cấu hình bí mật và volume.
-6. **Website:** kiểm đăng nhập, mở kho, tải lên/tải xuống và phần vừa sửa.
-
-Các lệnh PowerShell/Bash đầy đủ, theo đúng thứ tự: **[Triển khai và vận hành AWS](docs/operations/AWS-ACADEMY.md)**. Nếu bản mới thay schema/database, cần kế hoạch migration riêng trước khi triển khai.
-
-Nếu bạn cập nhật CloudBox thường xuyên, dùng [lệnh phát hành từ laptop](docs/operations/AWS-ACADEMY.md#lệnh-phát-hành-từ-laptop). Lệnh chạy kiểm tra, đóng gói, thử bản mới trên trình duyệt và cập nhật riêng Portal. Dùng tham số `-PrepareOnly` khi chỉ cần kiểm tra trên laptop.
-
-## 5. Cấu hình và dữ liệu đang ở đâu?
-
-| Thành phần | Vị trí hiện hành |
-|---|---|
-| Ứng dụng AWS | `/opt/cloudbox` trên EC2 |
-| Compose trên AWS | `compose.aws.yml` và `compose.tunnel.yml` trong thư mục trên |
-| Cấu hình ứng dụng, Gmail, thanh toán | `/opt/cloudbox/private/portal.env` trên EC2 |
-| Cấu hình PostgreSQL | `/opt/cloudbox/private/db.env` trên EC2 |
-| Tài khoản, đơn hàng, metadata | Database `portal`, volume `cloud-storage_db_data` trên EC2 |
-| Nội dung tệp và phiên bản | Volume `cloud-storage_cloudbox_data` trên EC2 |
-| Mã nguồn và dữ liệu nguồn lúc chuyển | Laptop; không tự đồng bộ hai chiều với AWS |
-
-**Sửa `.env` trên laptop không cập nhật website AWS.** Muốn đổi Gmail/config production, người dùng chỉnh trực tiếp trên EC2 và nạp lại riêng Portal theo hướng dẫn. Không gửi mật khẩu/token vào chat, log hoặc Git; không chép đè config bằng tệp ví dụ.
-
-Giữ nguyên dữ liệu nguồn. AWS đã nhận thay đổi mới nên không bật lại bản laptop rồi đổi DNS để quay về ngay. Không `down -v`, prune volume, `remove-orphans`, Reset lab hoặc tạo database/volume rỗng thay dữ liệu đang có. Chưa thiết lập sao lưu dài hạn.
-
-## 6. Chức năng chính
+## Chức năng chính
 
 - Đăng ký bằng Gmail thật, xác minh mã 6 số, đăng nhập và khôi phục mật khẩu trong cùng CloudBox.
 - Tệp/thư mục, tải lên/tải xuống, chia sẻ, thùng rác, phiên bản và không gian nhóm theo gói.
@@ -103,7 +35,7 @@ Giữ nguyên dữ liệu nguồn. AWS đã nhận thay đổi mới nên không
 
 Kỳ 12 tháng thanh toán 10 tháng. Các giá trị hiển thị GB/TB dùng hệ số 1024 như hiện tại. **Toàn hệ thống vẫn dùng chung pool thử nghiệm 20 GiB**; quota 2 TB không có nghĩa máy chủ có sẵn ổ 2 TB. Giá/quota thực tế do database quản lý.
 
-## 7. Mã nguồn, kiểm thử và tài liệu
+## Mã nguồn, kiểm thử và tài liệu
 
 - `apps/portal/frontend`: React/TypeScript; entry `src/main.tsx`.
 - `apps/portal/backend`: FastAPI; entry `app.main:app`.
@@ -111,9 +43,9 @@ Kỳ 12 tháng thanh toán 10 tháng. Các giá trị hiển thị GB/TB dùng h
 - `infrastructure/aws`: bản source của Compose AWS, không chứa secrets.
 - Root Compose và `start-local`: công cụ local, không phải lệnh production AWS.
 
-[Phát triển/kiểm thử](docs/development/DEVELOPMENT.md) · [Vận hành AWS](docs/operations/AWS-ACADEMY.md) · [Cấu trúc dự án](docs/architecture/PROJECT-STRUCTURE.md) · [Thuật ngữ](GLOSSARY.md) · [Thiết kế kho tệp](docs/architecture/STORAGE-MODULE.md)
+[Phát triển/kiểm thử](docs/development/DEVELOPMENT.md) · [Vận hành AWS](infrastructure/aws/OPERATIONS.vi.md) · [Cấu trúc dự án](docs/architecture/PROJECT-STRUCTURE.md) · [Thuật ngữ](GLOSSARY.md) · [Thiết kế kho tệp](docs/architecture/STORAGE-MODULE.md)
 
-Chuyển AWS ngày 10/11/2026 đã đối chiếu dữ liệu và được người dùng xác nhận đăng nhập/tải lên/tải xuống thành công. Xem [báo cáo chuyển AWS](artifacts/qa/aws-deployment-2026-11-10.md). Lịch sử [dọn source](artifacts/qa/deadcode-cleanup-2026-11-10.md) và [chốt cấu trúc](artifacts/qa/structure-final-2026-11-10.md) được giữ trong báo cáo, không phải các bước phải chạy lại.
+[Báo cáo kiểm chứng AWS ngày 17/12/2026](artifacts/qa/cloudbox-aws-2026-12-17.md).
 
 <details>
 <summary>Chi tiết xác minh, kho tệp và quyền lợi gói — dành cho phát triển/bảo trì</summary>

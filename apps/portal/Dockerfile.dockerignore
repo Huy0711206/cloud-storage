@@ -6,3 +6,13 @@ __pycache__
 
 frontend/tests
 backend/tests
+**/.env
+**/.env.*
+**/*.env
+**/private
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/.venv*
+**/.ruff_cache

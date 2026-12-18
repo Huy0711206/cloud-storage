@@ -1,0 +1,4 @@
+target-version = "py312"
+extend-exclude = ["private", "graphify-out", ".venv-harness"]
+[lint]
+select = ["E9", "F63", "F7", "F82", "B012", "B014"]

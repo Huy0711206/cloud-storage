@@ -9,8 +9,8 @@ RUN pnpm build
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt backend/runtime.lock ./
+RUN pip install --no-cache-dir -r requirements.txt -c runtime.lock
 COPY backend/app ./app
 COPY --from=frontend /ui/dist ./app/static/ui
 EXPOSE 8000

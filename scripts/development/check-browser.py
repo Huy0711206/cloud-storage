@@ -163,6 +163,104 @@ def team_flow(owner, member, base):
     expect(member.get_by_label("Nội dung tệp")).to_have_text("Ghi chú nhóm")
 
 
+def exercise(base, channel):
+    from pathlib import Path
+    from contextlib import suppress
+    import os
+
+    if not base.startswith("http://127.0.0.1:") or not base.split(":")[-1].isdigit():
+        raise ValueError("Expected disposable loopback Portal")
+    out = Path(__file__).resolve().parents[2] / "artifacts/harness/browser"
+    trace = os.getenv("CLOUDBOX_QA_TRACE") == "1" and not os.getenv("CI")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=channel)
+        pages = []
+
+        def new_page(**options):
+            page = browser.new_page(**options)
+            pages.append(page)
+            if trace:
+                page.context.tracing.start(screenshots=True, snapshots=True, sources=False)
+            return page
+
+        try:
+            owner = new_page(viewport={"width": 1280, "height": 900})
+            member = new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+            guest = new_page()
+            for page in (owner, member, guest):
+                page.set_default_timeout(12000)
+            login(owner, base, OWNER)
+            print("Browser: login, personal storage, search, preview, sharing, restore", flush=True)
+            personal_flow(owner, base, guest)
+            print("Browser: team preview, activity and notifications", flush=True)
+            team_flow(owner, member, base)
+            print("Browser: revoke an independent device", flush=True)
+            device = new_page(viewport={"width": 390, "height": 844})
+            login(device, base, OWNER)
+            owner.goto(base + "/dashboard#settings")
+            expect(owner.get_by_text("Phiên hiện tại", exact=True)).to_be_visible()
+            revoke = owner.get_by_role("button", name="Đăng xuất tất cả thiết bị khác", exact=True)
+            revoke.click()
+            expect(revoke).to_have_count(0)
+            device.goto(base + "/dashboard")
+            device.wait_for_url("**/login**", timeout=12000)
+            owner.reload()
+            expect(owner.get_by_text("Phiên hiện tại", exact=True)).to_be_visible()
+        except Exception:
+            out.mkdir(parents=True, exist_ok=True)
+            for i, page in enumerate(pages):
+                with suppress(Exception):
+                    page.screenshot(path=out / f"page-{i}.png", timeout=3000,
+                                    mask=[page.locator("input, textarea, code, pre")])
+                if trace:
+                    with suppress(Exception):
+                        page.context.tracing.stop(path=out / f"trace-{i}.zip")
+            raise
+        finally:
+            browser.close()
+
+
+def check_local(channel):
+    """Local fallback exercises a built UI and test server, not the release image."""
+    import os
+    from pathlib import Path
+    import shutil
+    import sys
+    import tempfile
+
+    root = Path(__file__).resolve().parents[2]
+    dist = root / "apps/portal/frontend/dist"
+    if not (dist / ".vite/manifest.json").is_file():
+        raise RuntimeError("Build the frontend before --local")
+    base, port = local_url()
+    with tempfile.TemporaryDirectory(prefix="cloudbox-ui-") as work:
+        files = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "apps/portal/backend/app"], cwd=root)
+        for name in filter(None, files.decode().split("\0")):
+            dest = Path(work) / Path(name).relative_to("apps/portal/backend")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / name, dest)
+        shutil.copytree(dist, Path(work) / "app/static/ui", dirs_exist_ok=True)
+        env = {k: v for k, v in os.environ.items() if k.upper() in
+               {"PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT"}}
+        env.update(BASE_URL=base, DATABASE_URL="sqlite:///./qa.db", SECRET_KEY=secrets.token_hex(32),
+                   STORAGE_ROOT=work, STORAGE_BACKEND="local", PYTHONUTF8="1",
+                   AWS_EC2_METADATA_DISABLED="true")
+        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host",
+                                 "127.0.0.1", "--port", str(port), "--no-access-log"],
+                                cwd=work, env=env)
+        try:
+            wait_ready(base)
+            if proc.poll() is not None:
+                raise RuntimeError("Portal failed to start")
+            subprocess.run([sys.executable, "-c", SEED], cwd=work, env=env, check=True)
+            exercise(base, channel)
+            print("Local browser checks passed")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=15)
+
+
 def check(image, channel):
     base, port = local_url()
     container = docker(
@@ -174,31 +272,7 @@ def check(image, channel):
     try:
         wait_ready(base)
         docker("exec", container, "python", "-c", SEED)
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(channel=channel)
-            owner = browser.new_page(viewport={"width": 1280, "height": 900})
-            member = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
-            guest = browser.new_page()
-            for page in (owner, member, guest):
-                page.set_default_timeout(12000)
-            login(owner, base, OWNER)
-            print("Browser: login, personal storage, search, preview, sharing, restore", flush=True)
-            personal_flow(owner, base, guest)
-            print("Browser: team preview, activity and notifications", flush=True)
-            team_flow(owner, member, base)
-            print("Browser: revoke an independent device", flush=True)
-            device = browser.new_page(viewport={"width": 390, "height": 844})
-            login(device, base, OWNER)
-            owner.goto(base + "/dashboard#settings")
-            expect(owner.get_by_text("Phiên hiện tại", exact=True)).to_be_visible()
-            revoke = owner.get_by_role("button", name="Đăng xuất tất cả thiết bị khác", exact=True)
-            revoke.click()
-            expect(revoke).to_have_count(0)
-            device.goto(base + "/dashboard")
-            device.wait_for_url("**/login**", timeout=12000)
-            owner.reload()
-            expect(owner.get_by_text("Phiên hiện tại", exact=True)).to_be_visible()
-            browser.close()
+        exercise(base, channel)
         print("Browser checks passed.", flush=True)
     except Exception:
         subprocess.run(["docker", "logs", "--tail", "25", container], check=False, timeout=10)
@@ -209,7 +283,12 @@ def check(image, channel):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image", required=True, help="Local Portal image produced by docker build")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--local", action="store_true")
+    mode.add_argument("--image", help="Local Portal image produced by docker build")
     parser.add_argument("--channel", choices=["msedge", "chrome", "chromium"])
     args = parser.parse_args()
-    check(args.image, args.channel)
+    if args.local:
+        check_local(args.channel)
+    else:
+        check(args.image, args.channel)
