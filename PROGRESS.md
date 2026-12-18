@@ -1,5 +1,9 @@
 # Tiến độ CloudBox
 
+## 18/12/2026 — Harness Engineering giai đoạn 1–4
+
+Đã thêm kiểm tra trước commit, lock Python, Ruff, ESLint riêng, test kiến trúc, phân luồng CI và bộ cài Skills. Xem [cách chạy](docs/development/DEVELOPMENT.md). Local đạt 230 test backend và bỏ qua một ca symlink Windows. PostgreSQL 16 tạm đạt 11/11 gồm cả S3 đồng thời, Node đạt 7/7, HA và ASG đạt 5/5, kiểm tra harness đạt 6/6. Playwright qua Edge headless đạt với build local. Chưa kiểm tra image Docker, failover thật trong mạng Docker hoặc GitHub Actions cho nhánh này. Không triển khai AWS.
+
 ## 17/12/2026 — Tra cứu mã và Skills
 
 Đã cài Graphify và năm Skills trên PC. [Cách tra cứu](docs/development/DEVELOPMENT.md#graphify), [ADR 0002–0004](docs/architecture/PROJECT-STRUCTURE.md) và kiểm tra liên kết tài liệu. Chỉ mục và Skills ở máy cục bộ, không đi theo bản clone. Không thay đổi ứng dụng hoặc AWS.

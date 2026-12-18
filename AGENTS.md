@@ -20,9 +20,13 @@
 - API tệp kiểm tra quyền và Origin phía server. Kho cá nhân từ chối namespace nhóm. Chủ tài trợ chịu quota cá nhân và nhóm. Khi hạ gói giữ dữ liệu, chặn tăng vượt hạn mức, không tự hết hạn lịch sử nhập. Không suy dung lượng thực từ df trong Docker.
 - Billing quản lý giá và hạn dùng. Payments kiểm chữ ký, chống xử lý lặp và kích hoạt nguyên tử. Storage kiểm gói hiện hành. Giữ giá hiển thị khớp DB. Không đổi dependency chỉ để tắt cảnh báo.
 
+## Tiêu chí hoàn thành
+
+Từ gốc repo dùng [check.ps1](scripts/development/check.ps1) với -Mode Docs cho Markdown, Quick -BaseRef main khi đang sửa, Backend hoặc Frontend theo phạm vi, Infra cho script AWS. Xem [điều kiện DB và Docker](docs/development/DEVELOPMENT.md) trước Integration, Browser hoặc Full. Không dùng DB thật. Với quyền hoặc dữ liệu, kiểm tra cả ca từ chối và tính toàn vẹn. Khi thay đổi runtime, ghi rõ cách phát hiện lỗi và quay lui. Trước bàn giao, xem Git diff, ghi lệnh và số test đạt, lỗi, bỏ qua, tách local khỏi CI và triển khai. Không báo đạt cho bước chưa chạy.
+
 ## Công cụ và bàn giao
 
-Chọn một Skill theo vấn đề chính nếu đã cài trong ~/.codex/skills. AWS và ASG dùng $cloudbox-aws, schema và HA dùng $cloudbox-database, tệp và quota dùng $cloudbox-storage, xác thực và quyền dùng $cloudbox-security, QA và CI dùng $cloudbox-testing. Khi phiên chưa nhận diện Skill, chỉ đọc SKILL.md tương ứng nếu có. Trên máy khác dùng bảng đầu trang.
+Chọn một Skill theo vấn đề chính nếu đã cài trong ~/.codex/skills. AWS và ASG dùng $cloudbox-aws, schema và HA dùng $cloudbox-database, tệp và quota dùng $cloudbox-storage, xác thực và quyền dùng $cloudbox-security, QA và CI dùng $cloudbox-testing. Khi phiên chưa nhận diện Skill, chỉ đọc SKILL.md tương ứng nếu có. Trên máy mới dùng scripts/development/install_skills.py --install theo hướng dẫn phát triển hoặc tra bảng đầu trang.
 
 Tra cứu symbol bằng graphify def sau khi [kiểm tra chỉ mục](docs/development/DEVELOPMENT.md#graphify). Đối chiếu kết quả với source. Nếu thiếu hoặc cũ, dùng git grep theo đường dẫn hẹp. Không chạy extract trên toàn repo, gửi source hoặc cài công cụ ngoài yêu cầu.
 

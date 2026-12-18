@@ -4,26 +4,40 @@ Source hiện hành: apps/portal/frontend (React), apps/portal/backend (FastAPI 
 
 ## Kiểm tra trước khi gửi bản mới
 
-Chuẩn bị Python 3.12 với các thư viện kiểm thử và Node.js 24 với pnpm 11.25.0. Từ thư mục gốc, chạy trong PowerShell.
+Từ gốc repo dùng PowerShell 7, uv, Python 3.12, Node.js 24 và pnpm 11.25.0. Thiết lập một lần trên máy mới. Không cấu hình hooksPath nếu đã có hook riêng, hãy tích hợp lệnh kiểm tra staged vào hook đang dùng.
 
 ```powershell
-python -m pip install -r apps/portal/backend/requirements-test.txt
-.\scripts\development\check.ps1
+uv venv --python 3.12 .venv-harness
+uv pip install --python .venv-harness/Scripts/python.exe -r scripts/development/qa.lock
+.venv-harness/Scripts/python.exe scripts/development/install_skills.py --install
+git config --local core.hooksPath .githooks
+pwsh -File scripts/development/check.ps1 -Mode Quick -BaseRef main
 ```
 
-Nếu dùng một môi trường Python riêng, truyền đường dẫn chương trình Python qua `-PythonExecutable`. Script chạy pytest, cài frontend theo lockfile, kiểm tra TypeScript, chạy kiểm thử tải lên bằng Node và build giao diện. Các bài mặc định dùng SQLite, tệp tạm và dịch vụ giả. Lỗi ở bất kỳ bước nào đều làm lệnh trả mã khác 0. Workflow **CloudBox checks** chạy cùng lệnh khi mở hoặc cập nhật pull request.
+Trên Linux thay Scripts/python.exe bằng bin/python. Nếu đã có môi trường QA tương đương, truyền -PythonExecutable. Nguồn phát hành của năm Skills nằm trong scripts/development/skills. Trình cài chỉ thêm file thiếu và dừng khi bản trên máy khác nội dung. Hook kiểm tra khoảng trắng, tên nhạy cảm và một số mẫu credential trong Git index. CI quét lại toàn bộ index. Không coi đây là bằng chứng repo chưa từng lộ bí mật.
+
+| -Mode | Khi dùng |
+|---|---|
+| Docs | Markdown nội bộ, credential trong index và git diff --check |
+| Quick | Xét file đã sửa và chưa theo dõi. Thêm -BaseRef main cho commit trong nhánh. Với code backend chạy smoke test, frontend dùng tsc và Node. Script chung mở rộng sang cả hai phía. Khi cây sạch không có base chỉ kiểm tra tài liệu, Ruff và quy tắc dự án |
+| Backend | Ruff, kiến trúc, pytest trừ PostgreSQL |
+| Infra | Kiểm tra shell với Bash, Python, JSON, HA và ASG cô lập |
+| Frontend | Cài đúng lockfile, ESLint riêng, Node, resume và build kèm tsc |
+| Local | Mặc định gồm Docs, Backend, Infra và Frontend |
+| Integration | PostgreSQL dùng một lần, cần -DisposablePostgres |
+| Browser | Build và thử image Docker. Dùng -LocalBrowser sau Frontend để kiểm tra bản build trên PC bằng Edge headless, không xác nhận image |
+| Full | Local, Integration, Browser và diễn tập failover trong mạng Docker nội bộ. Cần DB tạm, Bash, Chromium của Playwright, Docker và image postgres:16-alpine trong cache |
+
+Ruff kiểm tra các lỗi thực thi phổ biến. ESLint kiểm tra Hooks và logic TS/TSX. Test kiến trúc kiểm soát import giữa các feature, ngoại lệ core/shared và chu trình import Python trực tiếp ở cấp module. Khi phát sinh quan hệ mới, xem trách nhiệm nghiệp vụ trước khi nới quy tắc.
 
 ## Kiểm thử trên trình duyệt
 
-Trên **laptop**, mở Docker Desktop và chạy trong PowerShell 7 tại thư mục dự án.
-
 ```powershell
-python -m pip install -r scripts/development/browser-requirements.txt
-docker build --platform linux/amd64 -t cloudbox-portal:browser-qa ./apps/portal
-python -X utf8 scripts/development/check-browser.py --image cloudbox-portal:browser-qa --channel msedge
+pwsh -File scripts/development/check.ps1 -Mode Frontend
+pwsh -File scripts/development/check.ps1 -Mode Browser -LocalBrowser
 ```
 
-Luồng Playwright mở Portal trong container tạm trên cổng loopback ngẫu nhiên, với tài khoản giả, SQLite và tệp mẫu trong container. Bài thử kiểm tra đăng nhập, tải lên, xem trước, đánh dấu, lọc tệp, vị trí tệp, chia sẻ, khôi phục, nhật ký nhóm, lời mời, thông báo và quyền xem của thành viên. GitHub Actions chạy cùng bài thử bằng Chromium khi mở hoặc cập nhật pull request. Xem [các trình duyệt Playwright hỗ trợ](https://playwright.dev/python/docs/browsers).
+Playwright kiểm tra đăng nhập, tìm kiếm, xem trước, chia sẻ, khôi phục, kho nhóm và thu hồi phiên. Chỉ chạy với tài khoản giả. Ảnh lỗi che input, textarea, code và pre. Để điều tra local có thể đặt CLOUDBOX_QA_TRACE=1 trong tiến trình QA. Trace có thể chứa phiên và dữ liệu mạng, không chia sẻ hoặc commit. Thư mục artifacts/harness bị Git bỏ qua. Khi chạy Browser với image, cài Chromium bằng Python QA và lệnh -m playwright install chromium.
 
 ## Frontend
 
@@ -42,20 +56,22 @@ Vite dùng src/main.tsx, dist/.vite/manifest.json và /static/ui/. Frontend .git
 
 ## Backend
 
-Từ root, trong môi trường QA đã cài requirements và pytest:
+Dùng `pwsh -File scripts/development/check.ps1 -Mode Backend` cho SQLite và dịch vụ giả. Các marker unit, integration, storage, security là bộ lọc theo chủ đề, không bao phủ toàn bộ test. Marker postgres tự gắn khi dùng fixture pg.
+
+**Integration và Full sẽ xóa và tạo lại bảng trên DB thử.** Chỉ đặt TEST_POSTGRES_URL cho DB cloudbox_qa trống, chuyên dùng một lần, tại 127.0.0.1 hoặc ::1, không kèm tùy chọn URL. Chạy `pwsh -File scripts/development/check.ps1 -Mode Integration -DisposablePostgres`. Nếu không có DB cô lập, dùng Backend. Không trỏ vào tunnel tới production. Khi thay đổi test, rà lại ngưỡng 11 ca và ca đồng thời S3 bắt buộc.
+
+Docker cài requirements.txt với ràng buộc runtime.lock. QA dùng qa.lock. Khi chủ động đổi dependency, thực hiện từ root, xem diff phiên bản rồi kiểm tra lại các môi trường.
 
 ```powershell
-Set-Location apps/portal/backend
-python -m pytest -q
+uv pip compile --universal --python-version 3.12 --no-header --no-annotate apps/portal/backend/requirements.txt -o apps/portal/backend/runtime.lock
+uv pip compile --universal --python-version 3.12 --no-header --no-annotate -c apps/portal/backend/runtime.lock scripts/development/qa.in -o scripts/development/qa.lock
 ```
 
-Mặc định dùng SQLite/tệp/SMTP/thanh toán giả; PostgreSQL-only tests bỏ qua nếu chưa cung cấp TEST_POSTGRES_URL. Concurrency chỉ chạy trên DB dùng một lần có tên cloudbox_qa; không dùng .env/DATABASE_URL production làm test URL:
+## Git và CI
 
-```powershell
-python -m pytest -q tests/test_native_postgres.py tests/test_storage_lifecycle_postgres.py
-```
+Tạo nhánh ngắn theo nhiệm vụ, commit riêng từng nhóm, dùng [mẫu PR](../../.github/pull_request_template.md). [CloudBox checks](../../.github/workflows/check.yml) chạy bước phân loại và kiểm tra tài liệu trước. Markdown thuần dừng tại đây. PR chỉ giao diện chạy Frontend và Browser. PR còn lại, push main có code và chạy thủ công dùng bộ đầy đủ. Khi không xác định được diff, chọn đầy đủ. CI giữ XML và ảnh lỗi ba ngày, không tải trace. Chỉ đóng gói image đã kiểm tra ngoài PR. Không có bước deploy.
 
-Lệnh thứ hai cần TEST_POSTGRES_URL trỏ DB QA đã chuẩn bị riêng. Không gửi SMTP/Gmail hoặc chạy payment/migration thật để kiểm thử cấu trúc. pytest là dependency QA, không thêm runtime chỉ để chạy test. Python requirements hiện dùng khoảng phiên bản; kế hoạch khóa dependency dựa trên runtime đã kiểm chứng là bước tiếp theo, chưa làm ở đây.
+Hai script release-aws.ps1 và release-aws-portal.sh dùng cho Compose một máy cũ. Xem [quy trình ASG](../../infrastructure/aws/OPERATIONS.vi.md) khi cần phát hành.
 
 ## Quy trình hiện hành
 
@@ -87,4 +103,4 @@ Khi có nhiều định nghĩa, chọn đúng ID từ kết quả truy vấn r�
 
 ## Kiểm tra liên kết
 
-Chạy `uv run --offline --no-project --python 3.12 scripts/development/check_context.py`. Workflow context-docs chạy cùng kiểm tra cho PR và push main liên quan sau khi đưa lên GitHub. Kiểm tra đích cục bộ của liên kết Markdown nội dòng, bỏ qua URL ngoài và anchor. Liên kết mất trong docs/history và FILE-INVENTORY cũ chỉ được thống kê.
+Chạy `uv run --offline --no-project --python 3.12 scripts/development/check_context.py`. Bước scope của CloudBox checks chạy cùng kiểm tra cho PR và push main liên quan sau khi đưa lên GitHub. Kiểm tra đích cục bộ của liên kết Markdown nội dòng, bỏ qua URL ngoài và anchor. Liên kết mất trong docs/history và FILE-INVENTORY cũ chỉ được thống kê.
