@@ -76,6 +76,51 @@ def prerequisites():
         )
 
 
+def verify_live(info):
+    if STATE.exists() or info["SuspendedProcesses"]:
+        raise RuntimeError("Maintenance or suspended processes")
+    minimum, desired, maximum = sizes(info)
+    items = info["Instances"]
+    version = info["LaunchTemplate"]["Version"]
+    if (minimum, maximum) != (1, 2) or desired not in (1, 2) or len(items) != desired:
+        raise RuntimeError("ASG capacity not ready")
+    if not version.isdecimal() or any(
+        item["LifecycleState"] != "InService"
+        or item["HealthStatus"] != "Healthy"
+        or item["LaunchTemplate"] != info["LaunchTemplate"]
+        for item in items
+    ):
+        raise RuntimeError("Unexpected launch template or unhealthy instance")
+    (tg,) = info["TargetGroupARNs"]
+    targets = client("elbv2").describe_target_health(TargetGroupArn=tg)
+    healthy = {
+        row["Target"]["Id"]
+        for row in targets["TargetHealthDescriptions"]
+        if row["TargetHealth"]["State"] == "healthy"
+    }
+    if healthy != {item["InstanceId"] for item in items}:
+        raise RuntimeError("ALB targets do not match ASG")
+    prerequisites()
+    for route in ("login", "readyz"):
+        status = subprocess.check_output(
+            [
+                "curl",
+                "-sS",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                "--max-time",
+                "10",
+                "https://cloudbox.rachiba.top/" + route,
+            ],
+            text=True,
+        )
+        if status != "200":
+            raise RuntimeError(f"{route} returned {status}")
+    print("Verified LT", version, "healthy targets", len(healthy), "login readyz 200")
+
+
 def wait_for_state(target):
     for _ in range(90):
         info = group()
@@ -123,6 +168,8 @@ def transition(action, apply=False):
     print("ASG", current, "instances", len(info["Instances"]))
     if action == "status":
         return
+    if action == "verify":
+        return verify_live(info)
     if action == "end":
         if current != NORMAL or len(info["Instances"]) != 1 or STATE.exists():
             raise RuntimeError("Expected steady 1/1/2 with no unfinished maintenance")
@@ -135,6 +182,8 @@ def transition(action, apply=False):
         saved = json.loads(STATE.read_text())
         if (
             saved["arn"] != info["AutoScalingGroupARN"]
+            or saved.get("template") != info["LaunchTemplate"]
+            or info["SuspendedProcesses"]
             or tuple(saved["sizes"]) != NORMAL
         ):
             raise RuntimeError("Unexpected saved ASG")
@@ -143,6 +192,20 @@ def transition(action, apply=False):
     if not apply:
         return
     prerequisites()
+    fresh = group()
+    if (
+        any(
+            fresh[k] != info[k]
+            for k in (
+                "AutoScalingGroupARN",
+                "LaunchTemplate",
+                "Instances",
+                "SuspendedProcesses",
+            )
+        )
+        or sizes(fresh) != current
+    ):
+        raise RuntimeError("ASG changed during checks")
     if action == "end":
         with STATE.open("x") as stream:
             json.dump(
@@ -155,9 +218,8 @@ def transition(action, apply=False):
             )
             stream.flush()
             os.fsync(stream.fileno())
-    if sizes(group()) != current:
-        raise RuntimeError("ASG changed during checks")
-    update(target)
+    if current != target:
+        update(target)
     wait_for_state(target)
     if action == "start":
         STATE.unlink()
@@ -166,7 +228,7 @@ def transition(action, apply=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["status", "end", "start"])
+    parser.add_argument("action", choices=["status", "end", "start", "verify"])
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     transition(args.action, args.apply)

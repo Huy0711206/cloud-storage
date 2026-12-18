@@ -112,6 +112,24 @@ Chỉ chạy benchmark_alb.py trên Origin trong cửa sổ kiểm thử riêng 
 
 ## Kinh nghiệm vận hành LT 12 ngày 17/12/2026
 
+### Kiểm tra từ 18/12/2026
+
+Sau Start Lab, nếu có bản ghi bảo trì, dịch vụ resume chỉ khôi phục đúng nhóm và mẫu đã lưu. Khi hết giờ đột ngột, ASG tự thử tạo máy theo lịch AWS. Không hạ desired về 0 để ép thử lại. Trên Origin, cloudbox-boot-check.service kiểm tra sau resume và thử lại mỗi phút khi lỗi, tối đa 40 lần trong ba giờ. Kiểm tra thủ công sau phát hành bằng lệnh sau.
+
+    sudo python3 /opt/cloudbox/monitor/lab_capacity.py verify
+    sudo journalctl -b -u cloudbox-boot-check -u cloudbox-lab-resume
+    sudo systemctl list-timers cloudbox-restore-check.timer
+    sudo journalctl -u cloudbox-restore-check
+
+Chỉ chấp nhận ASG có 1 hoặc 2 máy InService đúng phiên bản LT cố định, khớp tập target healthy, HA tốt, trễ tối đa 60 giây, backup tối đa 26 giờ, S3 truy cập được và cả hai đường dẫn trả 200. Nếu S3 lỗi, dừng phát hành kể cả khi login còn hoạt động. HeadBucket chưa chứng minh quyền ghi. Khi phát hành, ghi SHA Git, SHA-256 gói, LT cũ và mới. Nếu máy mới sai phiên bản hoặc không đạt kiểm tra sau thời gian khởi động trong khi máy cũ tốt, dừng refresh và quay lại LT đã xác minh theo báo cáo bên dưới. Nếu lỗi chung ở DB hoặc S3, xử lý phụ thuộc trước.
+
+Timer restore chạy sau 15 phút từ lúc boot và mỗi ngày khi máy bật. Bỏ qua nếu dấu restore-verified trong thư mục private mới hơn 7 ngày. Nếu Lab chạy ngắn, chạy sudo systemctl start cloudbox-restore-check.service. Kiểm tra nhật ký khi dump vượt 64 MiB, hơn 2.000 đối tượng hoặc tổng dung lượng khai báo vượt 1 GiB. Không bỏ giới hạn tự động. PostgreSQL kiểm thử dùng tmpfs và không có mạng. Script trên Origin đọc S3. Đối chiếu số đối tượng có digest với tổng số.
+
+Quay lui riêng đợt này trên Origin bằng cách dừng và tắt hai unit mới dưới đây khi không có restore đang chạy. Giữ dịch vụ resume và lịch sao lưu hiện hữu.
+
+    sudo systemctl disable --now cloudbox-boot-check.service cloudbox-restore-check.timer
+    sudo install -m644 /opt/cloudbox/monitor/phase5/lab_capacity.previous /opt/cloudbox/monitor/lab_capacity.py
+
 AWS Ready có thể xuất hiện trước khi EC2 chạy. Sau Start Lab, kiểm tra đúng tài khoản, vùng, trạng thái cloudbox-app-01 và hai DB. Nếu vẫn Stopped sau khi phiên ổn định, khởi động ba máy đó và kiểm tra IP mới của Origin bằng Console. Giữ xác minh khóa máy chủ SSH. Không khởi động thủ công máy ứng dụng thuộc ASG.
 
 Khi có bản ghi bảo trì, chờ cloudbox-lab-resume.service kiểm tra HA. Nếu ReplicationLag là 99999, đọc nhật ký cloudbox-metrics.service và kiểm tra vai trò Patroni trước. Chờ lần thử lại sau 60 giây. Không ép promote. Khi nhóm đã chạy, kiểm tra đúng LT, target healthy, /login, /readyz, đăng nhập và tải lại một tệp có SHA-256.

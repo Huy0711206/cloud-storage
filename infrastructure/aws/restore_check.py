@@ -5,16 +5,30 @@ import subprocess as sp
 import time
 from concurrent.futures import ThreadPoolExecutor
 from cloudbox_ops import BUCKET, client
+from pathlib import Path
+import sys
+
+stamp = Path("/opt/cloudbox/private/restore-verified")
+scheduled = sys.argv[1:] == ["--weekly"]
+if scheduled and stamp.exists() and 0 <= time.time() - stamp.stat().st_mtime < 604800:
+    print("Restore already verified within seven days")
+    sys.exit(0)
 
 started = time.monotonic()
 s3 = client("s3")
-latest = max(s3.list_objects_v2(Bucket=BUCKET, Prefix="cloudbox-backups/postgresql/daily/")["Contents"],
+pages = s3.get_paginator("list_objects_v2").paginate(
+    Bucket=BUCKET, Prefix="cloudbox-backups/postgresql/daily/")
+latest = max((row for page in pages for row in page.get("Contents", []) if row["Size"]),
              key=lambda row: row["LastModified"])
+if scheduled and latest["Size"] > 64 * 1024**2:
+    raise RuntimeError("Review dump size before restoring on Origin")
 obj = s3.get_object(Bucket=BUCKET, Key=latest["Key"])
 data = obj["Body"].read()
 if hashlib.sha256(data).hexdigest() != obj["Metadata"]["sha256"]:
     raise ValueError("Bad backup checksum")
 age = (datetime.now(timezone.utc) - latest["LastModified"]).total_seconds()
+if scheduled and not 0 <= age <= 26 * 3600:
+    raise RuntimeError("Check backup freshness")
 print("verified", latest["Key"], len(data), "backup_upload_age_s", round(age), flush=True)
 
 
@@ -58,6 +72,9 @@ try:
     if query("select count(*) from storage_nodes n join storage_nodes p on n.parent_id=p.id "
              "where n.owner_id<>p.owner_id") != "0":
         raise ValueError("Parent owner mismatch")
+    if scheduled and (len(rows.splitlines()) > 2000 or
+                      sum(int(r.split("|")[1]) for r in rows.splitlines()) > 1024**3):
+        raise RuntimeError("Review S3 verification budget")
     with ThreadPoolExecutor(4) as pool:
         checks = list(pool.map(verify, rows.splitlines()))
     print("objects", len(checks), "with digest", sum(x[1] for x in checks))
@@ -66,3 +83,5 @@ try:
     print("verification_elapsed_s", round(time.monotonic() - started, 2))
 finally:
     sp.run(["docker", "rm", "-f", cid], check=True, stdout=sp.DEVNULL)
+if scheduled:
+    stamp.touch(mode=0o600)

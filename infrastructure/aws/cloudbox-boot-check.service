@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify CloudBox after Origin boot without changing ASG capacity
+After=network-online.target docker.service cloudbox-lab-resume.service
+Wants=network-online.target
+StartLimitIntervalSec=10800
+StartLimitBurst=40
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/cloudbox/monitor/lab_capacity.py verify
+TimeoutStartSec=115
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

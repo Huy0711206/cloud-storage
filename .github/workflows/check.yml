@@ -86,6 +86,18 @@ jobs:
         if: needs.scope.outputs.scope == 'full'
         timeout-minutes: 4
         run: bash infrastructure/aws/rehearse-failover.sh
+      - name: Summarize completed suites
+        if: always()
+        shell: pwsh
+        run: |
+          "## CloudBox QA · ${{ job.status }}" >> $env:GITHUB_STEP_SUMMARY
+          $reports = @(Get-ChildItem artifacts/harness/*.xml -ErrorAction SilentlyContinue)
+          if (!$reports.Count) { "No JUnit reports. Check step logs." >> $env:GITHUB_STEP_SUMMARY }
+          foreach ($file in $reports) {
+            $suite = ([xml](Get-Content -LiteralPath $file.FullName -Raw)).testsuites.testsuite
+            $name = $file.BaseName -replace '[^a-zA-Z0-9_-]', ''
+            "- $name · total $([int]$suite.tests), failures $([int]$suite.failures), errors $([int]$suite.errors), skipped $([int]$suite.skipped)" >> $env:GITHUB_STEP_SUMMARY
+          }
       - name: Attach QA results and masked failure screenshots
         if: always()
         uses: actions/upload-artifact@v4

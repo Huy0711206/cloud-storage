@@ -75,3 +75,50 @@ class CapacityTest(unittest.TestCase):
         m.wait_for_state.side_effect = None
         m.transition("start", True)
         self.assertFalse(m.STATE.exists())
+
+    def test_template_drift_blocks_resume(self):
+        m = self.m
+        m.transition("end", True)
+        self.state["LaunchTemplate"] = {"Version": "13"}
+        with self.assertRaises(RuntimeError):
+            m.transition("start", True)
+        self.assertTrue(m.STATE.exists())
+        self.assertEqual(m.sizes(self.state), m.OFF)
+
+    def test_concurrent_change_blocks_end(self):
+        m = self.m
+        m.group = Mock(side_effect=[self.state, dict(self.state, Instances=[])])
+        with self.assertRaises(RuntimeError):
+            m.transition("end", True)
+        m.update.assert_not_called()
+        self.assertFalse(m.STATE.exists())
+
+    def test_live_checks_never_scale(self):
+        m = self.m
+        template = {"Version": "12"}
+        item = dict(
+            InstanceId="a",
+            LifecycleState="InService",
+            HealthStatus="Healthy",
+            LaunchTemplate=template,
+        )
+        self.state.update(
+            LaunchTemplate=template, TargetGroupARNs=["tg"], Instances=[item]
+        )
+        row = dict(Target={"Id": "a"}, TargetHealth={"State": "healthy"})
+        m.client.return_value.describe_target_health.return_value = {
+            "TargetHealthDescriptions": [row]
+        }
+        with patch.object(m.subprocess, "check_output", return_value="200") as curl:
+            m.transition("verify")
+            self.assertEqual(curl.call_count, 2)
+            curl.return_value = "302"
+            with self.assertRaisesRegex(RuntimeError, "302"):
+                m.transition("verify")
+            row["Target"]["Id"] = "other"
+            with self.assertRaisesRegex(RuntimeError, "ALB"):
+                m.transition("verify")
+            self.state["Instances"] = []
+            with self.assertRaisesRegex(RuntimeError, "capacity"):
+                m.transition("verify")
+        m.update.assert_not_called()

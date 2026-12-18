@@ -1,0 +1,8 @@
+[Unit]
+Description=Verify CloudBox backup in isolated PostgreSQL at most once per week
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/bin/python3 /opt/cloudbox/monitor/restore_check.py --weekly
