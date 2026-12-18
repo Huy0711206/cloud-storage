@@ -1,4 +1,5 @@
 #Requires -Version 7.0
+# Legacy single-host Compose only. For ASG releases see infrastructure/aws/OPERATIONS.vi.md.
 [CmdletBinding()]
 param(
     [switch]$PrepareOnly,

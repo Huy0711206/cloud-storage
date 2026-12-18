@@ -52,15 +52,16 @@ jobs:
           bash -n scripts/operations/release-aws-portal.sh
           bash -n scripts/operations/s3-cutover.sh
           for script in infrastructure/aws/*.sh infrastructure/aws/ha/*.sh; do bash -n "$script"; done
-          python infrastructure/aws/ha/test_settings.py
+          python -m pytest -q infrastructure/aws/ha/test_settings.py infrastructure/aws/test_lab_capacity.py
           node apps/portal/frontend/tests/direct-resume.mjs
           python -W error -m compileall -q infrastructure/aws -x '/private/'
           python -m json.tool infrastructure/aws/cloudbox-qa-scaling.json >/dev/null
       - name: Test concurrent operations against disposable PostgreSQL
         working-directory: apps/portal/backend
         env:
+          CLOUDBOX_DISPOSABLE_PG: "1"
           TEST_POSTGRES_URL: postgresql+psycopg2://postgres:disposable-ci@127.0.0.1/cloudbox_qa
-        run: python -m pytest -q tests/*_postgres.py
+        run: python -m pytest -q -m postgres
       - name: Rehearse PostgreSQL failover on a separate internal network
         timeout-minutes: 4
         run: bash infrastructure/aws/rehearse-failover.sh

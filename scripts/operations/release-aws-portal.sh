@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Legacy single-host Compose only. For ASG releases see infrastructure/aws/OPERATIONS.vi.md.
 set -euo pipefail
 
 release=${1:?release required}

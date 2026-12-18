@@ -20,7 +20,11 @@ from app.core.config import settings
 def pg(tmp_path,monkeypatch):
     url=os.environ.get('TEST_POSTGRES_URL','')
     if not url:pytest.skip('Disposable PostgreSQL was not supplied')
-    if make_url(url).database!='cloudbox_qa':raise RuntimeError('Refusing a non-disposable database')
+    target = make_url(url)
+    if (target.get_backend_name() != 'postgresql' or target.database != 'cloudbox_qa'
+            or target.host not in {'127.0.0.1', '::1'} or target.query
+            or os.getenv('CLOUDBOX_DISPOSABLE_PG') != '1'):
+        raise RuntimeError('Use an explicitly disposable loopback cloudbox_qa without URL options')
     engine=create_engine(url,pool_size=8)
     Base.metadata.drop_all(engine);Base.metadata.create_all(engine)
     sessions=sessionmaker(engine,expire_on_commit=False)

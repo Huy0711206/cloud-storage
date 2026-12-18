@@ -25,3 +25,17 @@ infrastructure/aws/private/
 /infrastructure/aws/mnt-cloudbox.mount
 /infrastructure/aws/cloudbox-backup.service.d/primary.conf
 /graphify-out/
+
+# Local credentials, QA outputs and tooling
+.env.*
+!.env.example
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+private/
+.venv-harness/
+.ruff_cache/
+node_modules/
+/artifacts/harness/
