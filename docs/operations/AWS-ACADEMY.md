@@ -1,3 +1,5 @@
+> **Lịch sử triển khai một EC2. Không chạy các lệnh dưới đây trên cụm hiện tại.** Xem [vận hành AWS hiện hành](../../infrastructure/aws/OPERATIONS.vi.md).
+
 # Chạy và triển khai CloudBox trên AWS Academy
 
 Website: **https://cloudbox.rachiba.top**. Máy phục vụ: **cloudbox-app-01**, vùng **us-east-1 — N. Virginia**. Ứng dụng và dữ liệu đang nằm trên EC2; laptop dùng để sửa mã nguồn.
@@ -230,7 +232,7 @@ Sau khi lưu, dùng lệnh **cập nhật riêng Portal ở bước 5** để n�
 5. So sánh đầy đủ metadata/checksum, kiểm health và luồng người dùng rồi mới chuyển đích tên miền.
 6. Giữ dữ liệu nguồn theo phương án phục hồi đã thống nhất; không để hai bản database cùng nhận ghi cho một website.
 
-Không dùng dữ liệu laptop tại lần chuyển 10/11 để ghi đè AWS: dữ liệu AWS đã có thể phát sinh mới. Chi tiết/bằng chứng lần chuyển: [báo cáo QA](../../artifacts/qa/aws-deployment-2026-11-10.md).
+Không dùng dữ liệu laptop tại lần chuyển 10/11 để ghi đè AWS: dữ liệu AWS đã có thể phát sinh mới. Chi tiết/bằng chứng lần chuyển: báo cáo QA (tài liệu lịch sử ngoài checkout này, `../../artifacts/qa/aws-deployment-2026-11-10.md`).
 
 ## 8. Dừng lab, chi phí và dữ liệu cần giữ
 

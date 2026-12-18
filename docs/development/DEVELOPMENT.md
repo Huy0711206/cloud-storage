@@ -69,4 +69,22 @@ Sau thay đổi: chạy kiểm tra liên quan; typecheck/build nếu chạm fron
 - Tải một tệp lớn hơn 8 MiB. Tạm ngắt rồi nối lại mạng trong cùng lượt tải; đối chiếu nội dung tải về. Thử bấm dừng và kiểm tra phần dung lượng đang giữ chỗ. Lượt tải có thể thử lại tối đa ba lần cho mỗi bước. Nếu mất mạng lâu hơn, kiểm tra danh sách sau khi kết nối lại trước khi chọn tải lại.
 - Dùng quản trị viên QA kiểm tra **Quản trị → Tổng quan** và **Nhật ký quản trị**. Thử khóa rồi mở khóa một tài khoản mẫu, cấp gói thử và đổi giá một gói mẫu. Kiểm tra các mục trước/sau, chuyển trang khi có hơn 25 mục và thử mở nhật ký bằng tài khoản thường.
 
-Xem [vận hành](../operations/OPERATIONS.md), [cấu trúc](../architecture/PROJECT-STRUCTURE.md), [kiểm chứng nguồn](../../artifacts/qa/deadcode-cleanup-2026-11-10.md).
+Xem [vận hành](../operations/OPERATIONS.md), [cấu trúc](../architecture/PROJECT-STRUCTURE.md) và [quy tắc an toàn](../../AGENTS.md).
+
+## Graphify
+
+Công cụ riêng của PC, không thuộc dependency ứng dụng. Bản đã thử là graphifyy 0.9.130 trên Python 3.12, cài bằng `uv tool install --python 3.12 graphifyy==0.9.130`. Từ gốc repo, dùng PowerShell.
+
+```powershell
+$env:PYTHONUTF8 = '1'
+uv run --offline --no-project --python 3.12 scripts/development/context_graph.py --check
+graphify def direct_parts
+```
+
+Nếu thiếu graph hoặc digest đổi, dựng lại bằng `uv run --offline --no-project --python 3.12 scripts/development/context_graph.py`. Script lấy nội dung working tree của file Git theo dõi trong backend app và tests, frontend src và tests, cùng Python hạ tầng AWS. Chỉ phân tích AST trong thư mục tạm. Kiểm tra danh sách file trước khi thêm nguồn mới vì bộ lọc bí mật chỉ nhận một số mẫu. Giữ graphify-out/ ngoài Git.
+
+Khi có nhiều định nghĩa, chọn đúng ID từ kết quả truy vấn rồi dùng `graphify query upload --seed apps_portal_backend_app_features_storage_uploads_start_upload --depth 1 --budget 500`. Kiểm tra cạnh bằng source, nhất là khi có alias, import động và wrapper. File mới chưa được Git theo dõi cần đọc trực tiếp.
+
+## Kiểm tra liên kết
+
+Chạy `uv run --offline --no-project --python 3.12 scripts/development/check_context.py`. Workflow context-docs chạy cùng kiểm tra cho PR và push main liên quan sau khi đưa lên GitHub. Kiểm tra đích cục bộ của liên kết Markdown nội dòng, bỏ qua URL ngoài và anchor. Liên kết mất trong docs/history và FILE-INVENTORY cũ chỉ được thống kê.

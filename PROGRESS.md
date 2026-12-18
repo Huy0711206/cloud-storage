@@ -1,5 +1,13 @@
 # Tiến độ CloudBox
 
+## 17/12/2026 — Tra cứu mã và Skills
+
+Đã cài Graphify và năm Skills trên PC. [Cách tra cứu](docs/development/DEVELOPMENT.md#graphify), [ADR 0002–0004](docs/architecture/PROJECT-STRUCTURE.md) và kiểm tra liên kết tài liệu. Chỉ mục và Skills ở máy cục bộ, không đi theo bản clone. Không thay đổi ứng dụng hoặc AWS.
+
+## 17/12/2026 — Tổ chức tài liệu
+
+[AGENTS](AGENTS.md) chọn nguồn theo nhiệm vụ. [Bản đồ dự án](docs/architecture/PROJECT-STRUCTURE.md) dẫn đến mô hình dữ liệu và quyết định. Đã đánh dấu hướng dẫn một EC2 là lịch sử. Chỉ thay đổi tài liệu.
+
 ## 17/12/2026 — LT 12 và khôi phục sau End Lab
 
 Đã triển khai d6346bb, xác minh tự tăng 1 → 2 → 1 và chuyển sang Least Outstanding Requests sau khi p95 giảm 18,90% ở 10 yêu cầu/giây. Khi AWS Ready hãy kiểm tra Origin cùng hai DB đã chạy. [Kết quả, giới hạn và cách quay lui](artifacts/qa/cloudbox-aws-2026-12-17.md).
@@ -167,7 +175,7 @@ CloudBox dùng LT 10, upload qua S3 và PostgreSQL đồng bộ do Patroni quả
 - Bảo vệ retry sau rename/commit lỗi và sau mất xác nhận commit, không xóa blob đang được tham chiếu. Khôi phục giữ bản hiện tại và lịch sử; không sửa chính sách tự xóa lịch sử nhập cũ.
 - 175 kiểm thử SQLite/filesystem + 8 PostgreSQL `cloudbox_qa` riêng đạt; candidate startup/assets/API đạt. Không đổi frontend/dependency/schema hoặc giao dịch thanh toán. Giữ cảnh báo deprecation cũ.
 - Đã recreate riêng Portal trong Compose identity cũ; db/portal healthy, local/public health/home/login/assets 200, API tệp chưa đăng nhập 401. Fingerprint giữ nguyên toàn bộ 14 tài khoản/6 đơn/4 gói/343 node/8 version/545 migration rows và metadata storage; 336 blob khớp checksum trước/sau. Schema/.env/Compose/DB container/mount/network/UI assets giữ nguyên.
-- Cập nhật README, GLOSSARY, ADR và danh mục caller/đợt sau. Chưa gộp frontend hoặc xóa legacy. Không tạo backup mới, không sửa secret/Cloudflare/autostart/volume/dữ liệu nguồn. Xem [báo cáo](artifacts/qa/storage-refactor-2026-11-09.md) và [thiết kế module](docs/architecture/STORAGE-MODULE.md).
+- Cập nhật README, GLOSSARY, ADR và danh mục caller/đợt sau. Chưa gộp frontend hoặc xóa legacy. Không tạo backup mới, không sửa secret/Cloudflare/autostart/volume/dữ liệu nguồn. Xem báo cáo (tài liệu lịch sử ngoài checkout này, `artifacts/qa/storage-refactor-2026-11-09.md`) và [thiết kế module](docs/architecture/STORAGE-MODULE.md).
 
 ## 09/11/2026 — Dọn cây source và build
 

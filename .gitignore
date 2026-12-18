@@ -24,3 +24,4 @@ infrastructure/aws/private/
 /infrastructure/aws/cloudbox-app.service
 /infrastructure/aws/mnt-cloudbox.mount
 /infrastructure/aws/cloudbox-backup.service.d/primary.conf
+/graphify-out/
