@@ -31,3 +31,7 @@ Chọn một Skill theo vấn đề chính nếu đã cài trong ~/.codex/skills
 Tra cứu symbol bằng graphify def sau khi [kiểm tra chỉ mục](docs/development/DEVELOPMENT.md#graphify). Đối chiếu kết quả với source. Nếu thiếu hoặc cũ, dùng git grep theo đường dẫn hẹp. Không chạy extract trên toàn repo, gửi source hoặc cài công cụ ngoài yêu cầu.
 
 Thay đổi đáng kể thì cập nhật đúng tài liệu gốc và ghi mốc ngắn vào PROGRESS. Đặt bằng chứng thử ở artifacts/qa khi cần. Phân biệt mô phỏng, AWS thực, SMTP chấp nhận và người nhận xác nhận. Báo cáo rõ phần chưa kiểm chứng.
+
+## Quy tắc nhánh GitHub cho CloudBox
+
+Mọi thay đổi mã nguồn CloudBox được đẩy trực tiếp lên nhánh `main` của repo hiện có `Huy0711206/cloud-storage`. Không tạo repo hoặc nhánh mới cho công việc CloudBox. Trước khi đẩy, kiểm tra diff, chạy các kiểm thử liên quan và xác nhận `main` trên remote.
