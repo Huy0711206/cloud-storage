@@ -50,4 +50,4 @@ PostgreSQL giữ metadata và quyền. Đối chiếu [phiên tải](../../apps/
 | ASG và thuật toán ALB | [ADR 0004](../adr/0004-routing.md) |
 | Ba vùng, phiên, phát hành | [Phân tích phương án](../../artifacts/qa/decisions-2026-12-16.md) và [thử HA cô lập](../../artifacts/qa/cloudbox-ha-2026-12-16.md). Mô phỏng ba vùng chưa chứng minh đã triển khai trên AWS |
 
-Ghi quyết định mới có ảnh hưởng lâu dài trong docs/adr với ngày, trạng thái, lý do, hệ quả và liên kết bằng chứng. Nếu thay thế quyết định cũ, dẫn lại quyết định đó. Chỉ thêm liên kết vào bảng này. [Tiến độ](../../PROGRESS.md) ghi mốc theo ngày, không sao chép quy trình. Xem [quy tắc phát triển](../development/DEVELOPMENT.md) cho build và test.
+Ghi quyết định mới có ảnh hưởng lâu dài trong docs/adr với ngày, trạng thái, lý do, hệ quả và liên kết bằng chứng. Nếu thay thế quyết định cũ, dẫn lại quyết định đó. Chỉ thêm liên kết vào bảng này. Xem [quy tắc phát triển](../development/DEVELOPMENT.md) cho build và test.

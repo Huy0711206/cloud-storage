@@ -85,7 +85,7 @@ Sau thay đổi: chạy kiểm tra liên quan; typecheck/build nếu chạm fron
 - Tải một tệp lớn hơn 8 MiB. Tạm ngắt rồi nối lại mạng trong cùng lượt tải; đối chiếu nội dung tải về. Thử bấm dừng và kiểm tra phần dung lượng đang giữ chỗ. Lượt tải có thể thử lại tối đa ba lần cho mỗi bước. Nếu mất mạng lâu hơn, kiểm tra danh sách sau khi kết nối lại trước khi chọn tải lại.
 - Dùng quản trị viên QA kiểm tra **Quản trị → Tổng quan** và **Nhật ký quản trị**. Thử khóa rồi mở khóa một tài khoản mẫu, cấp gói thử và đổi giá một gói mẫu. Kiểm tra các mục trước/sau, chuyển trang khi có hơn 25 mục và thử mở nhật ký bằng tài khoản thường.
 
-Xem [vận hành](../operations/OPERATIONS.md), [cấu trúc](../architecture/PROJECT-STRUCTURE.md) và [quy tắc an toàn](../../AGENTS.md).
+Xem [vận hành](../operations/OPERATIONS.md), [cấu trúc](../architecture/PROJECT-STRUCTURE.md).
 
 ## Graphify
 
