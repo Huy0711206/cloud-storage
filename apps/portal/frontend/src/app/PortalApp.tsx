@@ -18,3 +18,6 @@ function Toolbar({children}:{children:ReactNode}) {
 export default function PortalApp({data}:{data:PageData}) {
  return <div className="cloudbox-preview cloudbox-unified"><App data={data} DashboardComponent={OverviewPage} PublicComponent={LandingPage} ToolbarSurface={Toolbar}/></div>
 }
+import "@/styles/v2.css"
+
+import "@/styles/sky.css"

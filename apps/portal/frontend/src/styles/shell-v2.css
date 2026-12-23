@@ -1,0 +1,132 @@
+html[data-cloudbox=unified][data-ui=preview] .shell-v2 {
+  --primary: var(--cb-ink);
+  --primary-foreground: var(--cb-panel);
+  --sidebar-accent-foreground: var(--cb-ink);
+  --sidebar-accent: var(--cb-rule);
+  --sidebar-foreground: var(--cb-ink);
+  --sidebar-primary: var(--cb-ink);
+  --sidebar-primary-foreground: var(--cb-panel);
+  --cb-accent: var(--cb-ink);
+  --cb-on-accent: var(--cb-panel);
+  --cb-tint: var(--cb-muted);
+
+  & [data-slot=sidebar-inner] {background:color-mix(in srgb,var(--cb-muted) 72%,var(--cb-panel));border:0}
+  & .sidebar-brand-area {height:70px;padding:0 22px;justify-content:center;background:var(--cb-panel);border-bottom:1px solid var(--cb-rule)}
+  & .brand {font-size:21px;letter-spacing:-.055em;gap:6px;color:var(--cb-ink)}
+  & .brand-symbol {background:transparent;color:currentColor;width:25px;height:25px;box-shadow:none;border:none}
+  & .brand-symbol svg {width:100%;height:100%}
+  & .brand-dot {display:none}
+  & [data-slot=sidebar-group] {padding:13px 12px}
+  & [data-slot=sidebar-group-label] {padding-inline:12px;font-weight:500;letter-spacing:0;font-size:12px;color:var(--cb-secondary)}
+  & [data-slot=sidebar-menu] {gap:3px}
+  & [data-slot=sidebar-menu-button] {height:42px;gap:10px;padding:0 12px;font-size:13px;color:var(--cb-ink);font-weight:500;border-radius:9px}
+  & [data-slot=sidebar-menu-button][data-active=true] {background:var(--cb-ink);color:var(--cb-panel);font-weight:600}
+  & [data-slot=sidebar-menu-button][data-active=true]::before {display:none}
+  & [data-nav=plans] {margin-top:12px;padding-top:12px;border-top:1px solid var(--cb-rule)}
+  & .sidebar-bottom {padding:12px;gap:10px}
+  & .sidebar-profile {gap:7px}
+  & [data-slot=avatar-fallback] {background:var(--cb-ink);color:var(--cb-panel)}
+  & .workspace-header {height:70px;min-height:70px;gap:10px;padding:0 24px 0 12px}
+  & .workspace-header [data-slot=sidebar-trigger] {min-width:38px;min-height:38px}
+  & .mobile-brand, & #shell-search:empty {display:none}
+  & #shell-search {flex:1;max-width:490px;min-width:0;margin-right:auto}
+  & .cb-toolbar {gap:4px}
+  & .cb-toolbar .cb-theme {box-shadow:none;border:0;background:var(--cb-muted);padding:2px}
+  & .cb-toolbar .cb-theme label {min-width:32px;min-height:32px}
+  & .account-trigger > span:not([data-slot]) {max-width:110px;overflow:hidden;text-overflow:ellipsis}
+  &[data-files=true] .workspace-main {padding:0;gap:0;max-width:none}
+  &[data-files=true] :is(.breadcrumb,.workspace-footer) {display:none}
+  @media(min-width:768px) and (max-width:980px) {
+    & .breadcrumb span, & .account-trigger > span:not([data-slot]) {display:none}
+    & .workspace-header {padding-inline:8px}
+  }
+  @media(max-width:767px) {
+    & .workspace-header {padding:6px 14px 10px;height:auto;min-height:58px;gap:4px;flex-wrap:wrap}
+    & .mobile-brand {display:block}
+    & .brand {font-size:18px;gap:4px}
+    & .brand-symbol {width:21px;height:21px}
+    & .workspace-header > div:first-child {gap:4px;margin-left:-7px}
+    & #shell-search {order:3;flex:1 0 100%;max-width:none}
+    & .cb-toolbar {gap:0;margin-left:auto}
+    & .account-trigger {padding-inline:4px}
+    & .account-trigger > svg {display:none}
+    & .cb-toolbar .cb-theme {padding:0;background:transparent}
+    & .cb-toolbar .cb-theme label {min-width:28px}
+  }
+  @media(max-width:370px) {
+    & .workspace-header {padding-inline:8px}
+    & .mobile-brand .brand > span:last-child {display:none}
+  }
+}
+#shell-theme {
+  inset: 64px clamp(12px, 13vw, 240px) auto auto;
+  margin: 0;
+  border: 1px solid var(--cb-rule);
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--cb-panel);
+  color: var(--cb-ink);
+  box-shadow:0 8px 28px rgb(0 0 0 / .1);
+}
+html[data-cloudbox=unified][data-ui=preview] .shell-v2 #shell-theme .cb-theme label {min-width:42px;min-height:42px}
+
+html[data-cloudbox=unified] .shell-v2 .preview-overview {
+  --feature-surface:var(--cb-panel);
+  --preview-blue:var(--cb-ink);
+  --preview-ink:var(--cb-ink);
+  --preview-cloud:var(--cb-rule);
+}
+.shell-v2 .preview-vault:before {display:none}
+.shell-v2 .preview-overview .preview-icon-tile,
+.shell-v2 .preview-overview .preview-percent {background:var(--cb-rule);color:var(--cb-ink)}
+.shell-v2 .preview-quick-action:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+.shell-v2 .preview-capacity-number {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.shell-v2 .preview-account-row span,.shell-v2 .cb-inspector dd {overflow-wrap:anywhere}
+.shell-v2 .cb-inspector img {width:100%;max-height:35dvh;object-fit:contain;background:var(--cb-rule);margin:18px 0}
+
+.shell-v2 .preview-detail-page {
+  container: detail / inline-size;
+  min-width: 0;
+}
+.shell-v2 .preview-detail-page :is(.profile-details dd, [data-slot=empty-description]) {
+  overflow-wrap: anywhere;
+}
+.shell-v2 .preview-detail-page [data-slot=empty] {
+  padding: clamp(24px, 6cqi, 64px) 16px;
+  background: var(--cb-panel);
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+}
+.shell-v2 .preview-detail-page [data-slot=table-container] {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.shell-v2 .cb-reset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 10px 5px 14px;
+  border-radius: 10px;
+  background: var(--muted);
+  font-size: 13px;
+}
+.shell-v2 .cb-reset span {min-width:0;overflow-wrap:anywhere}
+.shell-v2 .files-tools button[data-active=true] {background:var(--foreground);color:var(--background)}
+@container detail (max-width: 1000px) {
+  .shell-v2 .preview-detail-page .pricing-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container detail (max-width: 720px) {
+  .shell-v2 .preview-detail-page :is(.settings-grid,.current-plan [data-slot=card-content]) {grid-template-columns:minmax(0,1fr)}
+  .shell-v2 .preview-detail-page .order-filter-mobile {display:flex;max-width:none!important}
+  .shell-v2 .preview-detail-page .order-filter-desktop {display:none!important}
+  .shell-v2 .preview-detail-page .order-filters {flex-wrap:wrap}
+  .shell-v2 .preview-detail-page .files-tools {max-width:100%;flex-wrap:wrap}
+  .shell-v2 .preview-detail-page .files-tools.mb-3 select {flex:1 1 125px;min-width:0;max-width:100%}
+  .shell-v2 .preview-detail-page .plan-period {flex-wrap:wrap}
+}
+@container detail (max-width: 570px) {
+  .shell-v2 .preview-detail-page .pricing-grid {grid-template-columns:minmax(0,1fr)}
+  .shell-v2 .preview-detail-page .files-tools button {min-height:38px;min-width:38px}
+  .shell-v2 .preview-detail-page .files-toolbar .files-sort {max-width:110px}
+}

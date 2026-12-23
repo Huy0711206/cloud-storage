@@ -58,6 +58,12 @@ def render(request: Request, name: str, user: User | None = None, status_code: i
     ui_assets = assets()
     if ui_assets:
         page = payload(name, user, ctx, flashes, settings.nc_public_url)
+        if name in ("login.html", "register.html") and settings.google_preview:
+            page["google_preview"] = True
+        if name in ("login.html", "register.html") and settings.google_client_id:
+            import secrets
+            page["google_client_id"] = settings.google_client_id
+            page["google_nonce"] = request.session.setdefault("google_nonce", secrets.token_urlsafe(32))
         return templates.TemplateResponse(request, "app.html", {"page": page, "ui_assets": ui_assets}, status_code=status_code)
     ctx.update(user=user, flashes=flashes, settings=settings)
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)

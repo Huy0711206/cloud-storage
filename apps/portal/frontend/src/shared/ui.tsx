@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react"
-import { AlertCircle, CheckCircle2, Cloud, Inbox, Loader2, Monitor, Moon, Sun, Eye, EyeOff } from "lucide-react"
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { AlertCircle, CheckCircle2, Cloud, Inbox, Loader2, Moon, Sun, Eye, EyeOff } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -45,16 +45,16 @@ export function Notice({kind="info",title,children}:{kind?:string;title:string;c
 
 
 export function ThemeMenu() {
- const name=useId()
- const [theme,setTheme]=useState(()=>{try{const value=localStorage.getItem("cloudbox-theme");return ["light","dark","system"].includes(value||"")?value!:"system"}catch{return "system"}})
+
+ const [theme,setTheme]=useState(()=>{try{return localStorage.getItem("cloudbox-theme")==="dark"?"dark":"light"}catch{return "light"}})
  useEffect(()=>{
-  const media=matchMedia("(prefers-color-scheme: dark)")
-  const apply=()=>{const dark=theme==="dark"||(theme==="system"&&media.matches);document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light"}
-  apply();try{localStorage.setItem("cloudbox-theme",theme)}catch{}
-  media.addEventListener("change",apply);return()=>media.removeEventListener("change",apply)
+  document.documentElement.classList.toggle("dark",theme==="dark")
+  document.documentElement.style.colorScheme=theme
+  try{localStorage.setItem("cloudbox-theme",theme)}catch{}
  },[theme])
- const options=[{value:"light",label:"Giao diện sáng",icon:Sun},{value:"dark",label:"Giao diện tối",icon:Moon},{value:"system",label:"Theo thiết bị",icon:Monitor}]
- return <fieldset className="cb-theme"><legend>Giao diện</legend>{options.map(({value,label,icon:Icon})=><label key={value} title={label}><input type="radio" name={name} value={value} checked={theme===value} onChange={()=>setTheme(value)}/><span><Icon aria-hidden/><span className="cb-theme-name">{label}</span></span></label>)}</fieldset>
+ const dark=theme==="dark"
+ const label=dark?"Chuyển sang giao diện sáng":"Chuyển sang giao diện tối"
+ return <button type="button" className="sky-theme-toggle" title={label} aria-label={label} onClick={()=>setTheme(dark?"light":"dark")}>{dark?<Sun aria-hidden/>:<Moon aria-hidden/>}</button>
 }
 
 export function PasswordInput({id,name,autoComplete,required=true,minLength,invalid=false,describedBy}:{id:string;name:string;autoComplete?:string;required?:boolean;minLength?:number;invalid?:boolean;describedBy?:string}) {

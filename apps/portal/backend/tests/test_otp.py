@@ -262,3 +262,21 @@ def test_mailpit_is_development_only(monkeypatch):
     assert not mailer.delivery_configured()
     monkeypatch.setenv("MAIL_DELIVERY_MODE","development")
     assert mailer.delivery_configured()
+
+def test_cloudbox_multipart(monkeypatch):
+    from unittest.mock import patch
+    monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(settings, "smtp_port", 465)
+    monkeypatch.setattr(settings, "smtp_user", "sender@example.org")
+    monkeypatch.setattr(settings, "smtp_password", "fixture")
+    monkeypatch.setattr(settings, "mail_from", "Personal <sender@example.org>")
+    with patch.object(mailer.smtplib, "SMTP_SSL") as connect:
+        send = connect.return_value.__enter__.return_value.send_message
+        send.return_value = {}
+        mailer.send_verification_code(EMAIL, "<b>Test</b>", "001234")
+        msg = send.call_args.args[0]
+        assert msg["From"].addresses[0].display_name == "CloudBox"
+        assert "001234" in msg.get_body(("plain",)).get_content()
+        html = msg.get_body(("html",)).get_content()
+        assert "001234" in html and "&lt;b&gt;" in html and "#155ac7" in html
+        assert "10 phút" in html and "<b>Test" not in html

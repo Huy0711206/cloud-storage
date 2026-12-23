@@ -19,7 +19,7 @@ from .core.database import Base, SessionLocal, engine, get_db
 from .shared.http import Redirect, render
 from .features.administration import routes as admin
 from .features.administration.health import dependency_status, is_ready
-from .features.authentication import routes as auth
+from .features.authentication import routes as auth, google_login
 from .features.accounts import routes as accounts
 from .features.accounts import dashboard
 from .features.public import routes as public
@@ -110,6 +110,7 @@ app.add_middleware(
 
 app.include_router(public.router)
 app.include_router(auth.router)
+app.include_router(google_login.router)
 app.include_router(accounts.router)
 app.include_router(dashboard.router)
 app.include_router(billing.router)

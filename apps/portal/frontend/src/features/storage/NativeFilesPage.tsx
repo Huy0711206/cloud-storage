@@ -1,3 +1,6 @@
+import {createPortal} from "react-dom"
+import {FileImage,FileText,FileSpreadsheet,SlidersHorizontal} from "lucide-react"
+import "./storage-v2.css"
 import {directUpload,openSession} from "./directUpload"
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react"
 import {ArrowLeft,Check,ChevronRight,Copy,Download,Eye,File,Folder,FolderPlus,FolderUp,Info,Link2,Loader2,MoreHorizontal,Pencil,RefreshCw,Search,Share2,Star,Trash2,Undo2,Upload,X} from "lucide-react"
@@ -13,7 +16,7 @@ import {EmptyState,Notice,PageHeading,bytes,date} from "@/shared/ui"
 import type {PageData} from "@/shared/types"
 import {usePlanBenefits} from "@/features/billing/benefits"
 import {storageApi,jsonBody,publishUsage,type CreatedShare,type FileItem,type FileList,type ShareItem,type StorageUsage} from "./api"
-import {canOfferFilePreview,FilePreviewDialog} from "./FilePreviewDialog"
+import {canOfferFilePreview,FilePreviewDialog,PreviewContent} from "./FilePreviewDialog"
 import {isTransientUploadError,transferPersonalUpload} from "./uploadRetry"
 
 type Mode="storage"|"favorites"|"shared"|"trash"
@@ -58,7 +61,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
   const writable=mode==="storage",trash=mode==="trash",favorites=mode==="favorites"
   const browsable=writable||favorites
   const filtered=filters.kind!=="all"||Boolean(filters.modifiedDays||filters.minSize)
-  const title=favorites?"Đã đánh dấu":trash?"Thùng rác":mode==="shared"?"Đã chia sẻ":"Tệp của tôi"
+  const title=favorites?"Đã đánh dấu":trash?"Thùng rác":mode==="shared"?"Đã chia sẻ":"Kho lưu trữ"
   const batchMoving=dialog==="batch-move"
   const moveTargets=moveList?.items.filter(item=>item.is_folder&&
     (batchMoving?!batchSelection.has(item.id):item.id!==selected?.id))
@@ -207,6 +210,13 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
 
   async function uploadFiles(files:File[],replaceItem:FileItem|null=null) {
     if(!files.length||uploadControl.current||upload||!writable)return
+    if(demo){
+      setLocalSelection(files.map(file=>({name:file.webkitRelativePath||file.name,size:file.size})))
+      if(fileInput.current)fileInput.current.value=""
+      if(folderInput.current)folderInput.current.value=""
+      if(replaceItem)closeDialog()
+      return
+    }
     const controller=new AbortController();uploadControl.current=controller
     setError("");setNotice("")
     let activeId:string|number|null=null,completed=0,uploadError="",keepPending=false
@@ -283,9 +293,58 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
     }
   }
 
+  const demo=writable&&(("demo" in _data&&_data.demo===true)||(window.location.hostname==="127.0.0.1"&&_data.user?.email==="demo@example.test"))
+  const [localSelection,setLocalSelection]=useState<{name:string;size:number}[]>([])
+  const [inspectId,inspect]=useState<string|null|undefined>()
+  const [filterOpen,showFilters]=useState(false)
+  const [searchSlot,setSearchSlot]=useState<HTMLElement|null>(null)
+  useEffect(()=>{setSearchSlot(writable?document.getElementById("shell-search"):null)},[writable])
+  const [wide,setWide]=useState(()=>window.innerWidth>=1120)
+  useEffect(()=>{
+    const media=window.matchMedia("(min-width:1120px)")
+    const update=()=>setWide(media.matches)
+    media.addEventListener("change",update)
+    return ()=>media.removeEventListener("change",update)
+  },[])
+  const inlineMedia=wide&&writable&&!demo&&(preview?.file.mime_type?.startsWith("image/")||preview?.file.mime_type==="application/pdf")
+  const currentMedia=inlineMedia?listing?.items.find(item=>item.id===preview?.file.id):undefined
+  function closeInspector(){
+    if(demo)inspect(null)
+    else {
+      setPreview(null)
+      if(preview)document.getElementById(preview.triggerId)?.focus()
+    }
+  }
+  const detail=demo?listing?.items.find(item=>inspectId===undefined?wide&&item.id==="5"&&item.mime_type==="image/jpeg":item.id===inspectId):currentMedia
+  function glyph(item:FileItem){
+    if(item.is_folder)return <Folder aria-hidden/>
+    if(/\.(jpg|jpeg|png|webp)$/i.test(item.name))return <FileImage aria-hidden style={{color:"#9161d4"}}/>
+    if(/\.pdf$/i.test(item.name))return <FileText aria-hidden style={{color:"#df5744"}}/>
+    if(/\.(xlsx|csv)$/i.test(item.name))return <FileSpreadsheet aria-hidden style={{color:"#149572"}}/>
+    return <File aria-hidden/>
+  }
+  const inspector=detail&&<>
+    {canOfferFilePreview(detail)?<MediaPanel key={detail.id} name={detail.name} url={"/api/files/"+encodeURIComponent(detail.id)+"/preview"} sample={demo&&detail.id==="4"}/>:
+      <div className="cb-document">{glyph(detail)}<span>Định dạng này chưa hỗ trợ xem trước</span></div>}
+    <h3>{detail.name}</h3>
+    <dl>
+      <div><dt>Loại tệp</dt><dd>{detail.mime_type==="image/jpeg"?"Ảnh JPEG":detail.name.includes(".")?detail.name.split(".").pop()?.toUpperCase():detail.mime_type||"Tệp"}</dd></div>
+      <div><dt>Kích cỡ</dt><dd>{bytes(detail.size)}</dd></div>
+      <div><dt>Ngày sửa</dt><dd>{date(detail.modified_at)}</dd></div>
+      <div><dt>Chủ sở hữu</dt><dd>{_data.user?.full_name}</dd></div>
+    </dl>
+    <Button variant="outline" asChild><a href={`/api/files/${detail.id}/download`}><Download aria-hidden/>Tải xuống</a></Button>
+    <div className="cb-actions">
+      <Button variant="ghost" onClick={()=>open("rename",detail)}><Pencil/>Đổi tên</Button>
+      <Button variant="ghost" disabled={busy} onClick={()=>void toggleFavorite(detail)}><Star fill={detail.starred?"currentColor":"none"}/>{detail.starred?"Bỏ đánh dấu":"Đánh dấu"}</Button>
+      <Button variant="ghost" onClick={()=>open("share",detail)}><Share2/>Chia sẻ</Button>
+      <Button variant="ghost" onClick={()=>open("trash",detail)}><Trash2/>Xóa</Button>
+    </div>
+  </>
   function openFile(item:FileItem,triggerId:string) {
     if(browsable&&item.is_folder){
       openFolder(item.id)
+    }else if(demo){inspect(item.id)
     }else if(browsable&&canOfferFilePreview(item)){
       setPreview({file:item,triggerId})
     }else{
@@ -294,7 +353,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
   }
 
   const actions=(item:FileItem)=><DropdownMenu><DropdownMenuTrigger asChild><Button id={`file-actions-${item.id}`} variant="ghost" size="icon" aria-label={`Thao tác với ${item.name}`} disabled={busy}><MoreHorizontal aria-hidden/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup>
-    {!trash&&canOfferFilePreview(item)&&<DropdownMenuItem onSelect={()=>setPreview({file:item,triggerId:`file-actions-${item.id}`})}><Eye aria-hidden/>Xem trước</DropdownMenuItem>}
+    {!trash&&canOfferFilePreview(item)&&<DropdownMenuItem onSelect={()=>demo?inspect(item.id):setPreview({file:item,triggerId:`file-actions-${item.id}`})}><Eye aria-hidden/>Xem trước</DropdownMenuItem>}
     {!trash&&!item.is_folder&&<DropdownMenuItem asChild><a href={`/api/files/${item.id}/download`}><Download aria-hidden/>Tải xuống</a></DropdownMenuItem>}
     {!trash&&!item.is_folder&&benefits?.version_days? <DropdownMenuItem onSelect={()=>open("replace",item)}><Upload aria-hidden/>Tải phiên bản mới</DropdownMenuItem>:null}
     {trash?<DropdownMenuItem onSelect={()=>void mutate(`/api/files/${item.id}/restore`,{method:"POST"},"Đã khôi phục tệp hoặc thư mục.")}><Undo2 aria-hidden/>Khôi phục</DropdownMenuItem>:<><DropdownMenuItem onSelect={()=>open("rename",item)}><Pencil aria-hidden/>Đổi tên</DropdownMenuItem><DropdownMenuItem onSelect={()=>open("move",item)}><FolderUp aria-hidden/>Di chuyển</DropdownMenuItem><DropdownMenuItem onSelect={()=>open("share",item)}><Share2 aria-hidden/>Chia sẻ</DropdownMenuItem></>}
@@ -302,8 +361,23 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
     {!trash&&<><DropdownMenuSeparator/><DropdownMenuItem onSelect={()=>open("trash",item)}><Trash2 aria-hidden/>Chuyển vào thùng rác</DropdownMenuItem></>}
   </DropdownMenuGroup></DropdownMenuContent></DropdownMenu>
 
-  return <section className="native-files" aria-label={title}>
-    <PageHeading title={title} description={trash?"Khôi phục những tệp và thư mục đã xóa.":mode==="shared"?"Quản lý các liên kết bạn đã chia sẻ.":favorites?"Mở nhanh tệp và thư mục quan trọng.":"Sắp xếp, lưu trữ và chia sẻ ngay trong CloudBox."} action={writable?<div className="files-primary-actions"><Button variant="outline" onClick={()=>open("new")} disabled={!!upload}><FolderPlus data-icon="inline-start" aria-hidden/>Thư mục mới</Button><Button onClick={()=>fileInput.current?.click()} disabled={!!upload}><Upload data-icon="inline-start" aria-hidden/>Tải tệp lên</Button></div>:undefined}/>
+  const searchField=<div className="files-search"><Search aria-hidden/><Input type="search" aria-label="Tìm tệp hoặc thư mục" placeholder="Tìm tệp hoặc thư mục" value={query} onChange={event=>setQuery(event.target.value)}/></div>
+  return <div className={writable?"storage-v2":"contents"}><section className="native-files" aria-label={title}>
+    <PageHeading title={title} description={trash?"Khôi phục những tệp và thư mục đã xóa.":mode==="shared"?"Quản lý các liên kết bạn đã chia sẻ.":favorites?"Mở nhanh tệp và thư mục quan trọng.":"Sắp xếp, lưu trữ và chia sẻ ngay trong CloudBox."} action={writable?<div className="files-primary-actions"><Button aria-label="Thư mục mới" title="Thư mục mới" variant="outline" onClick={()=>open("new")} disabled={!!upload}><FolderPlus data-icon="inline-start" aria-hidden/>Thư mục mới</Button><Button aria-label="Tải tệp lên" onClick={()=>fileInput.current?.click()} disabled={!!upload}><Upload data-icon="inline-start" aria-hidden/>Tải lên</Button></div>:undefined}/>
+    {demo&&<Dialog open={localSelection.length>0} onOpenChange={open=>{if(!open)setLocalSelection([])}}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Đã chọn {localSelection.length} tệp</DialogTitle>
+          <DialogDescription>Đây là bản mẫu. Tệp chỉ được chọn trên thiết bị của bạn và chưa được gửi lên CloudBox.</DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-56 overflow-y-auto divide-y">
+          {localSelection.map(({name,size},index)=><li key={index} className="flex items-center gap-3 py-3 text-sm">
+            <File className="size-4 shrink-0" aria-hidden/><span className="min-w-0 flex-1 truncate" title={name}>{name}</span><span>{bytes(size)}</span>
+          </li>)}
+        </ul>
+        <DialogFooter><Button onClick={()=>setLocalSelection([])}>Đóng</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>}
     <input ref={fileInput} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Chọn tệp tải lên" onChange={event=>void uploadFiles(Array.from(event.target.files??[]))}/>
     <input ref={element=>{folderInput.current=element;if(element)element.setAttribute("webkitdirectory","")}} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Chọn thư mục tải lên" onChange={event=>void uploadFiles(Array.from(event.target.files??[]))}/>
     {error&&<Notice kind="error" title="Cần kiểm tra lại">{error}</Notice>}{notice&&<Notice kind="ok" title={notice}/>}
@@ -314,8 +388,14 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
     </Notice>}
     {upload&&<div className="files-upload-status" role="status" aria-live="polite"><div><Upload aria-hidden/><strong>Đang tải {upload.name}</strong><span>{upload.index}/{upload.count} tệp · {upload.percent}% {upload.details}</span>{upload.direct&&<Button variant="ghost" onClick={()=>{pauseFlag.current=!paused;setPaused(!paused)}}>{paused?"Tiếp tục":"Tạm dừng"}</Button>}<Button variant="ghost" size="icon" aria-label="Dừng tải lên" onClick={()=>uploadControl.current?.abort()}><X aria-hidden/></Button></div><Progress value={upload.percent} aria-label={`Đang tải ${upload.name}: ${upload.percent}%`}/></div>}
     {trash&&<p className="files-policy">Tệp trong thùng rác vẫn được tính vào dung lượng. Xóa vĩnh viễn để giải phóng dung lượng; thao tác này không thể hoàn tác.</p>}
-    {mode!=="shared"&&<div className="files-toolbar"><nav className="files-breadcrumb" aria-label="Đường dẫn thư mục"><Button variant="ghost" size="sm" onClick={()=>openFolder(null)}><Folder data-icon="inline-start" aria-hidden/>{trash?"Thùng rác":"Tệp của tôi"}</Button>{listing?.ancestors.map(part=><span key={part.id}><ChevronRight aria-hidden/><Button variant="ghost" size="sm" onClick={()=>openFolder(part.id)}>{part.name}</Button></span>)}</nav><div className="files-tools"><div className="files-search"><Search aria-hidden/><Input type="search" aria-label="Tìm tệp hoặc thư mục" placeholder="Tìm tệp hoặc thư mục" value={query} onChange={event=>setQuery(event.target.value)}/></div><label className="sr-only" htmlFor="file-sort">Sắp xếp tệp</label><select id="file-sort" className="files-sort" value={sort} onChange={event=>setSort(event.target.value)}><option value="name">Tên A–Z</option><option value="name_desc">Tên Z–A</option><option value="modified">Mới sửa đổi</option><option value="size">Kích thước</option></select><Button variant="ghost" size="icon" onClick={()=>void refresh()} aria-label="Cập nhật danh sách" disabled={loading}><RefreshCw aria-hidden/></Button></div></div>}
-    {browsable&&<div className="files-tools mb-3">
+    {mode!=="shared"&&<div className="files-toolbar"><nav className="files-breadcrumb" aria-label="Đường dẫn thư mục"><Button variant="ghost" size="sm" onClick={()=>openFolder(null)}><Folder data-icon="inline-start" aria-hidden/>{trash?"Thùng rác":"Tệp của tôi"}</Button>{listing?.ancestors.map(part=><span key={part.id}><ChevronRight aria-hidden/><Button variant="ghost" size="sm" onClick={()=>openFolder(part.id)}>{part.name}</Button></span>)}</nav><div className="files-tools">{searchSlot?createPortal(searchField,searchSlot):searchField}
+      {writable&&<Button variant="outline" size="icon" aria-label="Tải thư mục lên" title="Tải thư mục lên" disabled={!!upload} onClick={()=>folderInput.current?.click()}><FolderUp aria-hidden/></Button>}
+      {browsable&&<Button variant="outline" size="icon" title="Bộ lọc" aria-label="Bộ lọc" data-active={filtered||undefined} aria-expanded={filterOpen} onClick={()=>showFilters(!filterOpen)}><SlidersHorizontal/></Button>}<label className="sr-only" htmlFor="file-sort">Sắp xếp tệp</label><select id="file-sort" className="files-sort" value={sort} onChange={event=>setSort(event.target.value)}><option value="name">Tên A–Z</option><option value="name_desc">Tên Z–A</option><option value="modified">Mới sửa đổi</option><option value="size">Kích thước</option></select><Button variant="ghost" size="icon" onClick={()=>void refresh()} aria-label="Cập nhật danh sách" disabled={loading}><RefreshCw aria-hidden/></Button></div></div>}
+    {(term||filtered)&&mode!=="shared"&&<div className="cb-reset">
+      <span>{term?"Tìm kiếm: "+term:""}{term&&filtered?" · ":""}{filtered?"Đang lọc tệp":""}</span>
+      <Button variant="ghost" size="sm" onClick={()=>{setQuery("");setTerm("");setFilters(emptyFilters);showFilters(false)}}><X aria-hidden/>Đặt lại</Button>
+    </div>}
+    {browsable&&filterOpen&&<div className="files-tools mb-3">
       <select className="files-sort" aria-label="Loại tệp" value={filters.kind} onChange={event=>setFilters({...filters,kind:event.target.value})}>
         <option value="all">Mọi loại tệp</option><option value="folder">Thư mục</option><option value="image">Hình ảnh</option>
         <option value="pdf">PDF</option><option value="document">Văn bản</option><option value="video">Video</option><option value="audio">Âm thanh</option>
@@ -328,7 +408,6 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
       </select>
       {(term||filtered)&&<Button variant="ghost" size="sm" onClick={()=>{setQuery("");setTerm("");setFilters(emptyFilters)}}>Xóa bộ lọc</Button>}
     </div>}
-    {writable&&<div className="files-upload-folder"><Button variant="ghost" size="sm" disabled={!!upload} onClick={()=>folderInput.current?.click()}><FolderUp data-icon="inline-start" aria-hidden/>Tải thư mục lên</Button><span>{listing?.usage?`${bytes(listing.usage.used)} / ${bytes(listing.usage.total)}`:""}</span></div>}
     {writable&&batchSelection.size>0&&<div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
       <span className="px-2 font-medium" role="status">
         Đã chọn {batchSelection.size} mục{batchSelection.size===batchLimit&&" (tối đa)"}
@@ -348,7 +427,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
             <TableHead className="files-size-column">Kích thước</TableHead>
             <TableHead><span className="sr-only">Thao tác</span></TableHead>
           </TableRow></TableHeader>
-          <TableBody>{listing.items.map(item=><TableRow key={item.id} data-state={batchSelection.has(item.id)?"selected":undefined}>
+          <TableBody>{listing.items.map(item=><TableRow key={item.id} data-inspected={detail?.id===item.id||undefined} data-state={batchSelection.has(item.id)?"selected":undefined}>
             {writable&&<TableCell className="files-select-column">
               <input type="checkbox"
                 className="size-4 accent-primary align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -361,7 +440,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
             <TableCell className="files-name-column">
               <button id={`file-name-${item.id}`} className="file-name" title={item.name}
                 onClick={event=>openFile(item,event.currentTarget.id)}>
-                {item.is_folder?<Folder aria-hidden/>:<File aria-hidden/>}
+                {glyph(item)}
                 <span>{item.name}</span>
               </button>
               {item.location&&<button type="button"
@@ -380,10 +459,15 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
             </TableCell>
           </TableRow>)}</TableBody>
         </Table>
-      ):<EmptyState title={term||filtered?"Chưa tìm thấy tệp phù hợp":favorites?"Chưa có mục đánh dấu":trash?"Thùng rác đang trống":"Thư mục đang trống"} description={term||filtered?"Thử tên khác hoặc xóa bộ lọc.":favorites?"Bấm ngôi sao cạnh tệp hoặc thư mục trong kho để mở nhanh tại đây.":trash?"Các tệp bạn chuyển vào thùng rác sẽ xuất hiện ở đây.":"Tải tệp đầu tiên lên hoặc tạo thư mục để bắt đầu."}>{writable&&!term&&!filtered&&<Button onClick={()=>fileInput.current?.click()} disabled={!!upload}><Upload data-icon="inline-start" aria-hidden/>Tải tệp lên</Button>}</EmptyState>}
+      ):<EmptyState title={term||filtered?"Chưa tìm thấy tệp phù hợp":favorites?"Chưa có mục đánh dấu":trash?"Thùng rác đang trống":"Thư mục đang trống"} description={term||filtered?"Thử tên khác hoặc xóa bộ lọc.":favorites?"Bấm ngôi sao cạnh tệp hoặc thư mục trong kho để mở nhanh tại đây.":trash?"Các tệp bạn chuyển vào thùng rác sẽ xuất hiện ở đây.":"Tải tệp đầu tiên lên hoặc tạo thư mục để bắt đầu."}>{!term&&!filtered&&(favorites||trash)&&<Button variant="outline" asChild><a href="#storage">Về kho lưu trữ</a></Button>}
+      {writable&&!term&&!filtered&&<Button onClick={()=>fileInput.current?.click()} disabled={!!upload}><Upload data-icon="inline-start" aria-hidden/>Tải tệp lên</Button>}</EmptyState>}
     </div>
-    {mode!=="shared"&&listing&&<div className="files-pagination"><span>{listing.items.length} / {listing.total_count??listing.items.length} mục</span>{listing.has_more&&<Button variant="outline" disabled={loadingMore} onClick={()=>void loadMore()}>{loadingMore?<Loader2 data-icon="inline-start" className="animate-spin" aria-hidden/>:null}{loadingMore?"Đang tải…":"Tải thêm"}</Button>}</div>}
-    {browsable&&preview&&<FilePreviewDialog file={preview.file} onClose={()=>setPreview(null)}
+    {mode!=="shared"&&listing&&listing.items.length>0&&(!writable||listing.has_more)&&<div className="files-pagination"><span>{listing.items.length} / {listing.total_count??listing.items.length} mục</span>{listing.has_more&&<Button variant="outline" disabled={loadingMore} onClick={()=>void loadMore()}>{loadingMore?<Loader2 data-icon="inline-start" className="animate-spin" aria-hidden/>:null}{loadingMore?"Đang tải…":"Tải thêm"}</Button>}</div>}
+    {writable&&listing?.usage&&<div className="cb-space"><span>Dung lượng</span>
+      <Progress value={listing.usage.percent} aria-label="Dung lượng đã sử dụng"/>
+      <span><strong>{bytes(listing.usage.used)}</strong> / {bytes(listing.usage.total)} · {Math.round(listing.usage.percent)}%</span>
+    </div>}
+    {browsable&&preview&&!currentMedia&&<FilePreviewDialog file={preview.file} onClose={()=>setPreview(null)}
       onRestoreFocus={()=>document.getElementById(preview.triggerId)?.focus()}/>}
     <Dialog open={dialog!==null} onOpenChange={isOpen=>{if(!isOpen&&!busy)closeDialog()}}><DialogContent><DialogHeader><DialogTitle>{dialog==="new"?"Tạo thư mục":dialog==="rename"?"Đổi tên":dialog==="move"||batchMoving?"Di chuyển":dialog==="share"?"Chia sẻ bằng liên kết":dialog==="trash"||dialog==="batch-trash"?"Chuyển vào thùng rác?":dialog==="purge"?"Xóa vĩnh viễn?":dialog==="replace"?"Tải phiên bản mới":dialog==="version_restore"?"Khôi phục phiên bản":"Thông tin tệp"}</DialogTitle><DialogDescription>{dialog==="share"?"Người có liên kết cần đáp ứng điều kiện bạn đặt để xem và tải xuống. Bạn có thể thu hồi bất cứ lúc nào.":batchMoving||dialog==="batch-trash"?`${batchSelection.size} mục đã chọn`:selected?.name??"Sắp xếp tệp của bạn trong một thư mục mới."}</DialogDescription></DialogHeader>
       {dialogError&&<Notice kind="error" title="Chưa thể hoàn tất">{dialogError}</Notice>}
@@ -421,8 +505,38 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
       {dialog==="purge"&&selected&&<><Notice kind="error" title="Không thể khôi phục sau khi xóa">Tệp hoặc thư mục này cùng nội dung bên trong và các phiên bản được lưu sẽ bị xóa vĩnh viễn. Các liên kết chia sẻ liên quan sẽ không còn truy cập được.</Notice><DialogFooter><Button variant="outline" disabled={busy} onClick={()=>closeDialog()}>Hủy</Button><Button variant="destructive" disabled={busy} onClick={()=>void mutate(`/api/files/${selected.id}`,{method:"DELETE",body:jsonBody({confirm_id:selected.id})},"Đã xóa vĩnh viễn và cập nhật dung lượng.")}><Trash2 data-icon="inline-start" aria-hidden/>Xóa vĩnh viễn</Button></DialogFooter></>}
     </DialogContent></Dialog>
   </section>
+  {detail&&(wide?<aside className="cb-inspector" aria-label="Xem trước">
+    <header><h2>Xem trước</h2><Button variant="ghost" size="icon" aria-label="Đóng xem trước" onClick={closeInspector}><X/></Button></header>
+    {inspector}
+  </aside>:<Dialog open onOpenChange={value=>{if(!value)inspect(null)}}><DialogContent className="cb-inspector">
+    <DialogTitle>Xem trước</DialogTitle>{inspector}
+  </DialogContent></Dialog>)}
+  </div>
 }
 
 function SharedList({shares,busy,revoke}:{shares:ShareItem[];busy:boolean;revoke:(id:string)=>void}) {
   return shares.length?<><p className="files-policy">Số liệu ghi nhận lượt mở và yêu cầu tải, không phải số người riêng biệt hoặc xác nhận tải xong. Chỉ ghi nhận trong thời gian chủ liên kết có quyền lợi thống kê.</p><Table><TableHeader><TableRow><TableHead>Tệp hoặc thư mục</TableHead><TableHead>Ngày chia sẻ</TableHead><TableHead>Quyền</TableHead><TableHead><span className="sr-only">Thao tác</span></TableHead></TableRow></TableHeader><TableBody>{shares.map(item=><TableRow key={item.id}><TableCell><span className="file-name">{item.is_folder?<Folder aria-hidden/>:<File aria-hidden/>}<span>{item.name??"Liên kết chia sẻ"}</span></span></TableCell><TableCell>{date(item.created_at)}</TableCell><TableCell>Chỉ đọc{item.password_protected&&<small className="block">Có mật khẩu</small>}{item.expires_at&&<small className="block">Hết hạn {when(item.expires_at)}</small>}{item.views!==undefined&&<small className="block">{item.views} lượt xem · {item.downloads??0} lượt yêu cầu tải{item.stats_since?` · Từ ${when(item.stats_since)}`:" · Chưa có dữ liệu"}</small>}</TableCell><TableCell><Button variant="outline" size="sm" disabled={busy} onClick={()=>revoke(item.id)}>Thu hồi</Button></TableCell></TableRow>)}</TableBody></Table></>:<EmptyState title="Chưa có liên kết chia sẻ" description="Mở menu của một tệp hoặc thư mục trong kho để tạo liên kết chia sẻ."><Button variant="outline" asChild><a href="#storage"><ArrowLeft data-icon="inline-start" aria-hidden/>Về tệp của tôi</a></Button></EmptyState>
+}
+
+
+
+function MediaPanel({name,url,sample}:{name:string;url:string;sample:boolean}){
+ const [expanded,setExpanded]=useState(false)
+ const [zoom,setZoom]=useState(1)
+ const image=sample||/\.(png|jpe?g|webp|gif)$/i.test(name)
+ const media=sample?<img src={url+"?page=1"} alt={"Trang 1 · "+name}/>:<PreviewContent url={url} fileName={name}/>
+ return <div className="sky-media">
+   {media}
+   <button type="button" className="sky-expand" onClick={()=>setExpanded(true)}><Eye size={16}/>Mở rộng</button>
+   <Dialog open={expanded} onOpenChange={setExpanded}>
+    <DialogContent className="sky-reader">
+     <DialogHeader><DialogTitle>{name}</DialogTitle><DialogDescription>{sample?"Trang 1 / 1 · Báo cáo mẫu":"Xem trước tệp"}</DialogDescription></DialogHeader>
+     <div className="sky-scroll"><div style={{width:zoom*100+"%",maxWidth:sample?53*zoom+"dvh":undefined,margin:"auto"}}>{expanded&&media}</div></div>
+     <div className="sky-controls">
+      {image&&<><Button variant="outline" aria-label="Thu nhỏ" disabled={zoom<=1} onClick={()=>setZoom(zoom-.5)}>−</Button><span>{zoom*100}%</span><Button variant="outline" aria-label="Phóng to" disabled={zoom>=3} onClick={()=>setZoom(zoom+.5)}>+</Button></>}
+      <Button asChild><a href={url.replace(/preview$/,"download")}><Download/>Tải xuống</a></Button>
+     </div>
+    </DialogContent>
+   </Dialog>
+ </div>
 }

@@ -1,0 +1,99 @@
+html[data-cloudbox=unified][data-ui=preview] .preview-public-home .preview-public-hero {
+  grid-template-columns: minmax(0,1fr) minmax(0,.95fr);
+  align-items:center;
+  gap:5%;
+  padding-block:clamp(54px,8vw,120px);
+}
+html[data-cloudbox=unified][data-ui=preview] .preview-public-home .preview-public-hero-copy h1 {
+  font-size:clamp(34px,5vw,68px);
+  line-height:1.13;
+  font-weight:800;
+  letter-spacing:-.055em;
+}
+.v2-folder {
+  position:relative;
+  width:95%;
+  max-width:510px;
+  aspect-ratio:1.2;
+  margin:auto;
+  container-type:inline-size;
+  color:#242730;
+}
+.v2-folder:before {
+  content:"";
+  position:absolute;
+  inset:22% 0 0;
+  border-radius:6cqw;
+  background:linear-gradient(135deg,#777d83,#b7bbc1);
+  box-shadow:0 4cqw 7cqw #131b2929;
+}
+.v2-landscape {
+  position:absolute;
+  inset:5% 10% 19%;
+  transform:rotate(-7deg);
+  border:2cqw solid white;
+  background:url("./dalat.svg") center/cover;
+  filter:grayscale(.78);
+  box-shadow:0 1cqw 5cqw #17213630;
+}
+.v2-pocket {
+  position:absolute;
+  inset:auto 0 0;
+  padding:7cqw 5cqw;
+  background:linear-gradient(#f3f4f6ef,#dbdde1eb);
+  backdrop-filter:blur(10px);
+  border:1px solid #fff9;
+  border-radius:5cqw;
+  font-size:3cqw;
+  font-weight:600;
+}
+.v2-pocket :is(span,div) {display:flex;align-items:center;gap:2cqw}
+.v2-pocket div {margin-top:3cqw;padding:3.6cqw;background:white;border-radius:2cqw;box-shadow:0 1cqw 3cqw #17213612}
+.v2-pocket small {margin-left:auto}
+.v2-pocket svg {width:4cqw;height:4cqw}
+.v2-pocket div svg:first-child {color:#8351cc}
+.cloudbox-unified .native-files .files-search input {border-radius:24px;background:var(--muted);padding-left:39px}
+.cloudbox-unified .native-files .files-primary-actions button {border-radius:22px;min-height:42px}
+.cloudbox-unified .native-files .files-surface {border-inline:0;border-radius:0}
+.native-files .files-surface tbody tr:is(:hover,:focus-within,[data-state=selected]) {background:var(--muted)}
+.native-files .files-surface tr[data-state=selected] {box-shadow:inset 3px 0 var(--foreground)}
+@media(max-width:800px){
+  html[data-cloudbox=unified][data-ui=preview] .preview-public-home .preview-public-hero {grid-template-columns:1fr;gap:38px;padding-block:40px}
+  .v2-folder {max-width:380px}
+  .native-files .files-search {min-width:0;flex-basis:100%}
+  .native-files .files-tools {width:100%}
+  .native-files .files-row-actions button {min-height:40px;min-width:40px}
+}
+html[data-cloudbox=unified][data-ui=preview] .public-shell {
+ --cb-accent:var(--cb-ink);
+ --cb-on-accent:var(--cb-ground);
+ --primary:var(--foreground);
+ --primary-foreground:var(--background);
+ & .public-header {padding:14px clamp(20px,5vw,72px);min-height:76px;max-width:1320px;margin:auto;width:100%;flex-wrap:nowrap}
+ & .brand-symbol {background:none;color:var(--foreground);box-shadow:none;width:30px}
+ & .brand-symbol svg {width:29px;height:29px;stroke-width:2}
+ & .brand-dot {display:none}
+ & .brand {gap:7px;letter-spacing:-.05em;font-size:23px}
+ & .tour-link {font-size:14px;font-weight:600;margin-right:12px;white-space:nowrap}
+ & .tour-link:hover,.demo-notice a {text-decoration:underline;text-underline-offset:4px}
+ & .public-header [data-slot=button] {border-radius:28px}
+ & .public-header a[href="/register"],.auth-form-content button[type=submit] {background:var(--foreground);color:var(--background)}
+ & .demo-notice {font-size:13px;text-align:center;padding:12px 8px;background:var(--muted);color:var(--foreground)}
+ & .auth-story {background:linear-gradient(180deg,#132421ef,#193837b8),url('./dalat.svg') center/cover;color:white;border-radius:22px}
+ & .auth-story :is(h2,p,strong){color:white}
+ & .auth-story-note {background:#132421a6;color:white}
+ & .auth-story .auth-note-icon {color:white;background:#ffffff20}
+ & .auth-form-content :is(input,button[type=submit]) {border-radius:12px}
+ @media(max-width:850px){
+  & .public-header :is(.cb-theme,.public-price-link){display:none}
+ }
+ @media(max-width:620px){
+  & .public-header {gap:6px;min-height:64px;padding:10px 16px}
+  & .public-header nav {gap:6px;width:auto}
+  & .public-header a[href="/register"] {display:none}
+  & .public-header a[href="/login"] {padding:0 10px;font-size:13px;background:var(--foreground);color:var(--background)}
+  & .brand {font-size:19px;gap:4px}
+  & .tour-link {font-size:12px;margin:0}
+ }
+ @media(max-width:359px){& .public-header a[href="/login"]{display:none}}
+}

@@ -135,3 +135,15 @@ AWS Ready có thể xuất hiện trước khi EC2 chạy. Sau Start Lab, kiểm
 Khi có bản ghi bảo trì, chờ cloudbox-lab-resume.service kiểm tra HA. Nếu ReplicationLag là 99999, đọc nhật ký cloudbox-metrics.service và kiểm tra vai trò Patroni trước. Chờ lần thử lại sau 60 giây. Không ép promote. Khi nhóm đã chạy, kiểm tra đúng LT, target healthy, /login, /readyz, đăng nhập và tải lại một tệp có SHA-256.
 
 Target group cloudbox-tg dùng least_outstanding_requests. Nếu thông lượng giảm, lỗi tăng hoặc độ trễ xấu đi khi có hai target cùng cấu hình, đổi thuộc tính load_balancing.algorithm.type về round_robin và kiểm tra lại. Xem [số liệu và quy trình quay lui LT](../../artifacts/qa/cloudbox-aws-2026-12-17.md).
+
+### 22/12/2026 — Phục hồi 503 sau khi Lab dừng ngoài quy trình (LT 12)
+
+Origin dùng boot_retry.py trong /opt/cloudbox/monitor và 50-retry.conf trong /etc/systemd/system/cloudbox-boot-check.service.d/ (root, 0644). Sau daemon-reload, boot-check chạy bước này trước verify. Chỉ thử khi uptime 60–1800 giây, nhóm 1/1/2 rỗng, không bảo trì, không suspended, không có target, LT12 và lần gần nhất Failed/Cancelled có Client.InternalError từ ít nhất 60 giây trước. Kiểm tra prerequisites và đọc lại nhóm trước khi yêu cầu desired=1. Tối đa hai lần mỗi boot cách nhau ít nhất 180 giây, đánh dấu trong /run/cloudbox-asg-retry.{0,1}. Khi đổi LT phải rà soát lại điều kiện. Không hạ desired về 0 để thử.
+
+Trước demo trên Origin chạy sudo python3 /opt/cloudbox/monitor/lab_capacity.py verify và kiểm tra trang chủ. Nếu lỗi, xem sudo journalctl -b -u cloudbox-boot-check -u cloudbox-lab-resume và ASG Activity. Đối chiếu RunInstances với Decrypt trong CloudTrail bằng instance ID. Không thay quyền KMS dựa riêng vào Client.InternalError.
+
+Hoàn tác riêng bước thử lại trên Origin (giữ verify và resume):
+
+    sudo mv /etc/systemd/system/cloudbox-boot-check.service.d/50-retry.conf /etc/systemd/system/cloudbox-boot-check.service.d/50-retry.conf.disabled
+    sudo systemctl daemon-reload
+    sudo systemctl start cloudbox-boot-check.service

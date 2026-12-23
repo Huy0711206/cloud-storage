@@ -1,3 +1,4 @@
+import {GoogleLogin} from "./GoogleLogin"
 import {csrfToken} from "@/shared/csrf"
 import {useEffect, useRef, useState, type FormEvent} from "react"
 import {ArrowRight, CheckCircle2, CircleAlert, HardDrive, Mail, RefreshCw} from "lucide-react"
@@ -34,6 +35,7 @@ export function LoginPage({ data }: { data: PageData }) {
       <section className="auth-form-panel" aria-labelledby="login-title">
         <div className="auth-form-content">
           <div className="auth-heading"><p className="eyebrow">CloudBox</p><h1 id="login-title">Chào mừng trở lại</h1><p>Đăng nhập vào không gian CloudBox của bạn.</p></div>
+          <GoogleLogin data={data}/>
           {data.error && <Notice kind="error" title="Chưa thể đăng nhập">{data.error}</Notice>}
           <Form action="/login" method="post">
             <FieldGroup>
@@ -80,6 +82,7 @@ export function RegisterPage({ data }: { data: PageData }) {
       <section className="auth-form-panel" aria-labelledby="register-title">
         <div className="auth-form-content">
           <div className="auth-heading"><p className="eyebrow">Bắt đầu với CloudBox</p><h1 id="register-title">Tạo không gian của bạn</h1><p>Chỉ cần một tài khoản để quản lý tệp và dung lượng.</p></div>
+          <GoogleLogin data={data}/>
           {data.error && <Notice kind="error" title="Chưa thể tạo tài khoản">{data.error}</Notice>}
           <Form action="/register" method="post" onSubmit={validate} onInput={(event) => {
             const name = (event.target as HTMLInputElement).name

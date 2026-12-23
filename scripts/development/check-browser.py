@@ -109,7 +109,8 @@ def personal_flow(page, base, guest):
     expect(page.get_by_role("navigation", name="Đường dẫn thư mục").get_by_text("Dự án mẫu")).to_be_visible()
 
     page.get_by_label("Tìm tệp hoặc thư mục", exact=True).fill("ghi-chu")
-    page.get_by_label("Loại tệp").select_option("pdf")
+    page.get_by_role("button", name="Bộ lọc", exact=True).click()
+    page.get_by_label("Loại tệp", exact=True).select_option("pdf")
     expect(page.get_by_text("Chưa tìm thấy tệp phù hợp")).to_be_visible()
     page.get_by_label("Loại tệp").select_option("document")
     click_button(page, "Tệp của tôi / Dự án mẫu")

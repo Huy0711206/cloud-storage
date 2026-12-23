@@ -15,6 +15,8 @@ class Settings:
         self.admin_email = (e("ADMIN_EMAIL", "") or "").strip().lower()
         self.admin_password = e("ADMIN_PASSWORD", "")
 
+        self.google_preview = e("GOOGLE_PREVIEW") == "1"
+        self.google_client_id = e("GOOGLE_CLIENT_ID", "").strip()
         self.smtp_host = e("SMTP_HOST", "")
         self.smtp_port = int(e("SMTP_PORT", "587") or 587)
         self.smtp_user = e("SMTP_USER", "")

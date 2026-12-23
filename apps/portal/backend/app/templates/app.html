@@ -7,7 +7,7 @@
   <meta name="description" content="CloudBox — Quản lý kho lưu trữ, gói dịch vụ và thanh toán của bạn.">
   <title>{{ page.title or "Không gian lưu trữ của bạn" }} · CloudBox</title>
   <script>
-    try { var theme = localStorage.getItem("cloudbox-theme") || "system"; document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); } catch(e) {}
+    try { var theme = localStorage.getItem("cloudbox-theme"); document.documentElement.classList.toggle("dark", theme === "dark"); } catch(e) {}
   </script>
   {% for stylesheet in ui_assets.css %}<link rel="stylesheet" href="{{ stylesheet }}">{% endfor %}
 </head>

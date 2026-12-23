@@ -4,8 +4,12 @@ anyio==4.16.0
 boto3==1.45.0
 botocore==1.45.0
 certifi==2026.11.20
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+charset-normalizer==3.5.3
 click==8.5.1
+cryptography==51.0.1
 fastapi==0.168.1
+google-auth==2.63.7
 h11==0.16.0
 httpcore==1.0.9
 httptools==0.9.0
@@ -17,12 +21,16 @@ jmespath==1.1.0
 markupsafe==3.0.4
 opentelemetry-api==1.46.1
 psycopg2-binary==2.9.13
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
 pydantic==2.14.4
 pydantic-core==2.50.5
 python-dateutil==4.0.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
 pyyaml==6.0.5
+requests==2.34.2
 s3transfer==0.19.4
 sqlalchemy==2.1.10
 starlette==1.10.0

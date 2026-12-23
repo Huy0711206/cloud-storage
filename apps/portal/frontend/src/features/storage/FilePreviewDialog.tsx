@@ -27,7 +27,7 @@ function previewMediaType(response: Response) {
   return response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? ""
 }
 
-function PreviewContent({url, fileName}: {url: string; fileName: string}) {
+export function PreviewContent({url, fileName}: {url: string; fileName: string}) {
   const [state, setState] = useState<PreviewState>({status: "loading"})
   const [loadingFrame, setLoadingFrame] = useState(true)
 
@@ -93,7 +93,7 @@ function PreviewContent({url, fileName}: {url: string; fileName: string}) {
         <>
           <iframe
             title={fileName}
-            src={url}
+            src={url+"#view=FitH&navpanes=0"}
             className="h-[min(60dvh,42rem)] w-full rounded-md border"
             onLoad={() => setLoadingFrame(false)}
             onError={showMediaError}

@@ -221,3 +221,13 @@ CloudBox dùng LT 10, upload qua S3 và PostgreSQL đồng bộ do Patroni quả
 - Tách mở web, sửa lỗi khởi động, cập nhật image và chuyển sang máy mới; từng khối lệnh ghi rõ PowerShell laptop/Bash EC2. Chỉnh hướng dẫn Gmail về portal.env trên EC2 thay vì .env laptop; bỏ chỉ dẫn lỗi 502 phải mở Docker laptop ở mục hiện hành.
 - Giữ chi tiết nghiệp vụ/migration/lỗi Windows lịch sử trong các mục mở rộng; nêu đúng ngoại lệ restart unless-stopped và giới hạn phiên Academy.
 - Chỉ sửa tài liệu, không Start Lab, không SSH hoặc chạy các lệnh triển khai/build, không thay config/dữ liệu/source nghiệp vụ. Kiểm link và đối chiếu lệnh với Compose/Dockerfile; không chạy lại test ứng dụng không liên quan.
+
+- 22/12/2026: 503 khi ASG trống. Bảy lần cấp EC2 bị hủy trùng KMS Decrypt AccessDenied. Đặt lại desired=1, LT12 khỏe. Cài boot_retry.py + 50-retry.conf trên Origin, kiểm thử mô phỏng và chạy thật khi đã khỏe (home/login/readyz 200). Chưa diễn tập tắt Lab. Xem infrastructure/aws/OPERATIONS.vi.md.
+
+## CloudBox V2 · Kiểm tra trước khi phát hành
+
+- Giao diện B2, Google Identity Services và thư OTP HTML có bản văn bản dự phòng. Không đưa thông tin Gmail cục bộ vào ảnh Docker.
+- Cấu hình GOOGLE_CLIENT_ID cho dịch vụ portal và đăng ký origin https://cloudbox.rachiba.top trên OAuth client dạng Web. Khi để trống, đăng nhập email vẫn hoạt động. Kiểm tra SMTP riêng trong môi trường triển khai.
+- Bảng google_identities được tạo bởi metadata khi khởi động. Kiểm tra quyền tạo bảng, khả năng khôi phục PostgreSQL, trạng thái S3, ASG, tunnel và phiên bản hiện tại trước khi thay máy. Giữ phiên bản cũ để quay lui, không xóa bảng hoặc đặt lại dữ liệu.
+- Đối chiếu cấu hình thực tế với infrastructure/aws/fast-boot.vi.md trước khi thay đổi dịch vụ trên Origin. Worker wait-v2 được lưu riêng, không tự triển khai cùng Portal.
+- Sau phát hành, kiểm tra /readyz và /login, đăng nhập Google, đăng ký OTP, khôi phục mật khẩu và đối chiếu nội dung tệp thử sau khi tải xuống. Trang chờ không được coi là ứng dụng đã sẵn sàng.

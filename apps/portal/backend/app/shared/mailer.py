@@ -3,8 +3,9 @@ import logging
 import os
 import smtplib
 import ssl
+from html import escape
 from email.message import EmailMessage
-from email.utils import parseaddr
+from email.utils import formataddr, parseaddr
 
 from app.core.config import settings
 
@@ -27,12 +28,15 @@ def delivery_configured() -> bool:
     return bool(parseaddr(settings.mail_from)[1] and (development or settings.smtp_user))
 
 
-def send_mail(to: str, subject: str, body: str) -> None:
+def send_mail(to: str, subject: str, body: str, *, verification: bool = False, html: str | None = None) -> None:
     if not delivery_configured():
         raise MailDeliveryError("Cấu hình gửi email chưa sẵn sàng.")
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = settings.mail_from, to, subject
+    msg["From"] = formataddr(("CloudBox", parseaddr(settings.mail_from)[1])) if verification else settings.mail_from
+    msg["To"], msg["Subject"] = to, subject
     msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
     try:
         connection = smtplib.SMTP_SSL if settings.smtp_port == 465 else smtplib.SMTP
         kwargs = {"timeout": 12}
@@ -53,10 +57,22 @@ def send_mail(to: str, subject: str, body: str) -> None:
 
 
 def send_verification_code(to: str, name: str, code: str) -> None:
+    html = f"""<!doctype html><html lang="vi"><body style="margin:0;background:#edf5ff;padding:24px 10px">
+    <div style="max-width:490px;margin:auto;background:white;border-radius:18px;font:16px/1.55 Arial,sans-serif;color:#123466">
+      <div style="background:#155ac7;color:white;border-radius:18px 18px 0 0;padding:18px 24px;font-size:23px;font-weight:bold">CloudBox</div>
+      <div style="padding:24px">
+        <h1 style="font-size:22px;margin:0 0 16px">Xác minh tài khoản</h1>
+        Xin chào {escape(name)},<p>Nhập mã sau vào trang đăng ký CloudBox để hoàn tất tạo tài khoản.</p>
+        <div style="background:#edf5ff;color:#155ac7;padding:18px 0;border-radius:12px;text-align:center;font:bold 32px monospace;letter-spacing:5px">{escape(code)}</div>
+        <p>Mã chỉ dùng một lần và có hiệu lực trong <strong>10 phút</strong>.</p>
+        <div style="border-top:1px solid #dce9ff;padding-top:16px;font-size:14px;color:#415e84">
+        Không chia sẻ mã với bất kỳ ai. Nếu bạn không đăng ký CloudBox, hãy bỏ qua thư này.</div>
+      </div>
+    </div></body></html>"""
     send_mail(to, "Mã xác minh tài khoản CloudBox",
               f"Xin chào {name},\n\nMã xác minh CloudBox của bạn là: {code}\n\n"
               "Mã có hiệu lực 10 phút và chỉ dùng một lần. Không chia sẻ mã này.\n"
-              "Nếu bạn không đăng ký, hãy bỏ qua email này.\n\nCloudBox")
+              "Nếu bạn không đăng ký, hãy bỏ qua email này.\n\nCloudBox", verification=True, html=html)
 
 
 def send_password_reset(to: str, name: str, link: str) -> None:
