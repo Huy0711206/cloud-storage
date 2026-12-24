@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.models import User, Plan, utcnow
-from .native_models import FileNode, FileShare, StorageGarbage, UploadSession, identifier
+from .native_models import FileNode, FileShare, QuotaTrash, StorageGarbage, UploadSession, identifier
 from .workspace_models import FileFavorite
 from .migration_models import FileVersion
 
@@ -109,13 +109,16 @@ def assert_available(db: Session, owner_id: int, parent_id: str | None, name: st
 def quota_usage(db: Session, user: User) -> dict:
     used = int(db.query(func.coalesce(func.sum(FileNode.size), 0)).filter_by(owner_id=user.id, is_folder=False).scalar() or 0)
     versions = int(db.query(func.coalesce(func.sum(FileVersion.size), 0)).filter(FileVersion.owner_id==user.id,FileVersion.blob_key.is_not(None)).scalar() or 0)
-    used += versions
+    held = (db.query(func.coalesce(func.sum(FileNode.size), 0)).join(QuotaTrash)
+            .filter(FileNode.owner_id == user.id, FileNode.deleted_at.is_not(None)).scalar())
+    used += versions - int(held)
+
     reserved = int(db.query(func.coalesce(func.sum(UploadSession.size), 0)).filter_by(owner_id=user.id, state="pending").filter(UploadSession.expires_at > utcnow()).scalar() or 0)
     from app.features.billing.entitlements import effective_plan
     plan = effective_plan(user)
     free = db.query(Plan).filter_by(code="free").populate_existing().first() if not plan else None
     total = int(plan.quota_gb if plan else ((free.quota_gb if free else 1) if user.plan or user.role=="admin" else 0)) * 1024**3
-    return {"used": used, "total": total, "reserved": reserved, "available": max(0, total-used-reserved), "percent": min(100, round(100 * used/total)) if total else 0, "trash_counts": True,"versions_counts":True,"versions_used":versions}
+    return {"recovery_bytes": int(held), "used": used, "total": total, "reserved": reserved, "available": max(0, total-used-reserved), "percent": min(100, round(100 * used/total)) if total else 0, "trash_counts": True,"versions_counts":True,"versions_used":versions}
 
 
 def serialize_node(node: FileNode) -> dict:
@@ -177,6 +180,12 @@ def list_nodes(db: Session, user: User, parent_id: str | None, search: str = "",
     nodes = q.order_by(FileNode.is_folder.desc(), order, FileNode.id).offset(offset).limit(limit).all()
     next_offset=offset+len(nodes)
     items = [serialize_node(node) for node in nodes]
+    if trash and nodes:
+        deadlines = {row.node_id: row.restore_until for row in db.query(QuotaTrash).filter(
+            QuotaTrash.owner_id == user.id, QuotaTrash.node_id.in_([node.id for node in nodes]))}
+        for item in items:
+            if item["id"] in deadlines:
+                item["restore_until"] = deadlines[item["id"]].isoformat() + "Z"
     if not trash and nodes:
         starred = {row[0] for row in stars.filter(FileFavorite.node_id.in_([node.id for node in nodes]))}
         locations = parent_locations(db, user.id, nodes) if finding else {}
@@ -246,7 +255,7 @@ def _trash_scoped_node(db, node):
         child.deleted_at, child.trash_root_id = now, node.id
 
 
-def restore_node(db: Session, user: User, node_id: str, *, team_id: str | None = None):
+def restore_node(db: Session, user: User, node_id: str, *, team_id: str | None = None, automatic=False):
     from .access import scope_guard, scoped_node, scoped_parent
     from .team_activity import record_activity
     actor = user
@@ -259,6 +268,21 @@ def restore_node(db: Session, user: User, node_id: str, *, team_id: str | None =
             if not p or p.deleted_at:
                 n.parent_id = team.root_id if team else None
         n.parent_id = scoped_parent(db,user,team,n.parent_id)
+        held = db.get(QuotaTrash, n.id)
+        if automatic and (not held or held.owner_id != user.id or held.moved_at != n.deleted_at):
+            raise StorageError(409, "Tệp không còn thuộc diện tự động khôi phục.")
+        if held:
+            if held.restore_until <= utcnow() and held.warned_at:
+                raise StorageError(409, "Đã hết hạn khôi phục.")
+            if n.size > quota_usage(db, user)["available"]:
+                raise StorageError(409, "Không đủ dung lượng để khôi phục tệp này.")
+            original = n.name
+            suffix = 1
+            while db.query(FileNode).filter_by(owner_id=user.id, parent_id=n.parent_id,
+                                                name=n.name, deleted_at=None).first():
+                n.name = f"{original[:210]} (khôi phục {suffix})"
+                suffix += 1
+            db.delete(held)
         assert_available(db,user.id,n.parent_id,n.name,n.id)
         for child in db.query(FileNode).filter_by(owner_id=user.id,trash_root_id=n.id).all():
             child.deleted_at = child.trash_root_id = None
@@ -290,14 +314,21 @@ def collect_garbage(db: Session, limit: int = 100) -> int:
     return count
 
 
-def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_id: str | None = None):
+def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_id: str | None = None, expired_only=False):
     if confirm_id!=node_id:raise StorageError(400,"Vui lòng xác nhận đúng mục cần xóa vĩnh viễn.")
     from .access import scope_guard, scoped_node, scoped_parent
     with scope_guard(db,user,team_id=team_id,write=True) as (user,team,_):
         root=scoped_node(db,user,team,node_id,True,mutable=True)
         if not root.deleted_at or root.trash_root_id!=root.id:raise StorageError(409,"Chỉ có thể xóa vĩnh viễn mục gốc trong thùng rác.")
+        if expired_only:
+            entry = db.get(QuotaTrash, root.id)
+            if (not entry or not entry.warned_at or entry.owner_id != user.id or root.is_folder
+                    or entry.moved_at != root.deleted_at or entry.restore_until > utcnow()):
+                return
         nodes=descendants(db,root,True)
         ids=[n.id for n in nodes]
+        if root.is_folder and db.query(QuotaTrash).filter(QuotaTrash.node_id.in_(ids)).first():
+            raise StorageError(409, "Hãy xử lý tệp đang được giữ để khôi phục trước khi xóa thư mục.")
         keys={n.blob_key for n in nodes if n.blob_key}
         versions=db.query(FileVersion).filter(FileVersion.owner_id==user.id,FileVersion.node_id.in_(ids)).all()
         keys.update(v.blob_key for v in versions if v.blob_key)
@@ -309,6 +340,7 @@ def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_i
                 db.add(StorageGarbage(kind="blob",object_key=upload.id))
             upload.parent_id=None
         db.flush()
+        db.query(QuotaTrash).filter(QuotaTrash.owner_id == user.id, QuotaTrash.node_id.in_(ids)).delete(synchronize_session=False)
         db.query(FileShare).filter(FileShare.owner_id==user.id,FileShare.node_id.in_(ids)).delete(synchronize_session=False)
         db.query(FileVersion).filter(FileVersion.owner_id==user.id,FileVersion.node_id.in_(ids)).delete(synchronize_session=False)
         db.query(FileFavorite).filter(FileFavorite.node_id.in_(ids)).delete(synchronize_session=False)

@@ -1,7 +1,7 @@
 import {csrfToken} from "@/shared/csrf"
 export interface FileItem {
   id: string; name: string; is_folder: boolean; parent_id: string|null; size: number;
-  modified_at: string; deleted_at: string|null; mime_type?: string; sha256?: string; starred?: boolean; location?: {id:string;name:string}[];
+  modified_at: string; deleted_at: string|null; restore_until?: string; mime_type?: string; sha256?: string; starred?: boolean; location?: {id:string;name:string}[];
 }
 export interface StorageUsage {used:number;total:number;reserved:number;available:number;percent:number;trash_counts?:boolean}
 export interface FileList {items:FileItem[]; ancestors:{id:string;name:string}[]; usage:StorageUsage;limit?:number;offset?:number;total_count?:number;has_more?:boolean;next_offset?:number|null}

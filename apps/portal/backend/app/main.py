@@ -40,6 +40,9 @@ def _maintenance_loop() -> None:
         try:
             with SessionLocal() as db:
                 n = services.run_maintenance(db)
+                from .features.storage.quota_policy import run_quota_policy
+                run_quota_policy(db)
+                services.send_billing_notices(db)
                 from .features.authentication.otp import purge_expired
                 from .features.storage.native_service import owner_lock, expire_uploads, collect_garbage
                 from .features.storage.native_models import UploadSession

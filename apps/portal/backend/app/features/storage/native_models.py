@@ -1,7 +1,7 @@
 """Native CloudBox storage metadata; blob bytes are kept on persistent disk."""
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -81,3 +81,20 @@ class TransferPart(Base):
     checksum: Mapped[str] = mapped_column(String(44))
     etag: Mapped[str | None] = mapped_column(String(128))
     size: Mapped[int] = mapped_column(BigInteger)
+
+
+class QuotaWindow(Base):
+    __tablename__ = "storage_quota_windows"
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    opened_at: Mapped[object] = mapped_column(DateTime, default=utcnow)
+    last_notice: Mapped[int] = mapped_column(Integer, default=-1)
+    notified_at: Mapped[object | None] = mapped_column(DateTime, nullable=True)
+
+
+class QuotaTrash(Base):
+    __tablename__ = "storage_quota_trash"
+    node_id: Mapped[str] = mapped_column(ForeignKey("storage_nodes.id", ondelete="CASCADE"), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    moved_at: Mapped[object] = mapped_column(DateTime)
+    restore_until: Mapped[object] = mapped_column(DateTime)
+    warned_at: Mapped[object | None] = mapped_column(DateTime, nullable=True)

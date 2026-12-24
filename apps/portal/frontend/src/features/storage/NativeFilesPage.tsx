@@ -449,7 +449,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
                 {["Tệp của tôi",...item.location.map(folder=>folder.name)].join(" / ")}
               </button>}
             </TableCell>
-            <TableCell className="files-date-column">{date(trash?item.deleted_at:item.modified_at)}</TableCell>
+            <TableCell className="files-date-column">{date(trash?item.deleted_at:item.modified_at)}{trash && item.restore_until && <small className="block">Vượt hạn mức · Khôi phục trước {date(item.restore_until)}</small>}</TableCell>
             <TableCell className="files-size-column">{item.is_folder?"—":bytes(item.size)}</TableCell>
             <TableCell className="files-row-actions">
               {browsable&&<Button variant="ghost" size="icon" disabled={busy} aria-pressed={Boolean(item.starred)}

@@ -12,7 +12,7 @@ Chuẩn chức năng là bản chính, không phải bản preview. Source/runti
 | Đăng nhập/logout/hết phiên | auth.py/login,logout / dependencies | React | giữ backend cookie theo BASE_URL | tests, browser QA public HTTPS |
 | Dashboard/quota/storage | dashboard.py + Nextcloud API | React | preview overview, native sections | tests, QA quota, links public/local |
 | Mật khẩu/tài khoản | auth.py/account/password | React forms | route/validation/quota logic không đổi | tests; không đổi mật khẩu thật |
-| Orders/checkout/VNPay Return/IPN | billing.py, services billing/vnpay | React + redirects | không đổi nghiệp vụ/payment config | mock/sandbox tests; không giao dịch thật |
+| Đơn hàng và VNPay | features/billing, features/payments | React + redirects | Return chỉ hiển thị, IPN và QueryDR xác nhận | Kiểm thử chữ ký, số tiền, cập nhật đồng thời và lịch chuyển gói |
 | Admin users/grant/lock/sync/plans/maintenance | admin.py | React admin | giữ toàn bộ actions/dialogs | tests + QA isolated data; không sửa user thật |
 | Background expiry/sync/email | app/main.py/services | server | không đổi backend | Python tests |
 | Duyệt/list/grid/upload/download/search/favorite | Nextcloud files/dav/search | 8080 native, 8081 subset | chính Nextcloud native + app theme | QA WebDAV/OCS + browser list/grid/search |
@@ -29,3 +29,17 @@ Chuẩn chức năng là bản chính, không phải bản preview. Source/runti
 | Themes/settings/accessibility | mỗi app | native/pn en | radio thật portal/Mail, native NC controls | light/dark, keyboard, viewports, reduced motion/fallback evidence |
 
 Nextcloud bật 51 app trước thay đổi; danh sách chính xác lưu trong backup runtime. Không coi đăng nhập riêng giữa portal và Nextcloud là kho riêng, không tự thêm SSO. Mailpit tính năng phụ thuộc cấu hình vốn có: relay/spam kiểm tra không được tự bật để làm demo.
+
+## Thanh toán và chuyển gói
+
+CloudBox lấy giá từ DB. Gia hạn nối tiếp hạn cũ. Nâng gói ngay tính đủ giá và kết thúc thời gian còn lại khi thanh toán thành công. Có thể trả trước để chuyển lúc hết hạn hoặc xác nhận lại để kích hoạt sớm một lần, không thu thêm. Hạ gói trả phí được hẹn khi hết hạn. Hết hạn mà không có lịch chuyển thì về miễn phí. Tác vụ bảo trì chạy lúc khởi động và mỗi giờ, gửi nhắc hạn ở các mốc 7, 3 và 1 ngày khi có cấu hình email.
+
+Đăng ký đường dẫn HTTPS `/billing/vnpay/ipn` với VNPay. `/billing/vnpay/return` chỉ hiển thị kết quả. Đơn chờ chặn thanh toán mới trong 15 phút. Quản trị viên dùng QueryDR trên Sandbox để đối soát đơn chờ. Nếu mã website bị từ chối, kiểm tra phê duyệt với VNPay trước khi thử tiếp. Đơn có xung đột gói chuyển sang `review`. Kiểm tra lịch sử giao dịch trước khi xử lý thủ công.
+
+## Dung lượng và khôi phục
+
+`CLOUDBOX_QUOTA_POLICY` mặc định là `off`. Dùng `notify` để theo dõi, gửi email và khôi phục nếu đủ chỗ. Chỉ `enforce` mới tự chuyển hoặc xóa tệp. Cả hai chế độ hoạt động đều tính thời gian từ lần đầu ghi nhận vượt hạn mức. Trước khi đổi chế độ cần kiểm tra các mốc đã tích lũy, email, bản sao lưu và kết quả phục hồi thử.
+
+Sau ít nhất 30 ngày vượt hạn mức và có thông báo cuối, hệ thống chọn các tệp cá nhân sửa lâu nhất trước, bỏ qua kho nhóm. Mỗi tệp được giữ thêm 30 ngày và có cảnh báo tối thiểu 7 ngày trước khi xóa. Nếu đủ chỗ, hệ thống khôi phục toàn bộ tệp còn hạn do hệ thống chuyển. Nếu thiếu chỗ, người dùng tự chọn trong thùng rác. Tệp tự xóa và các phiên bản vẫn tính dung lượng.
+
+Khi có lỗi, tắt chính sách trên mọi máy ứng dụng, dừng nhận thanh toán mới và đối chiếu đơn đang chờ trước khi đổi phiên bản. Giữ bốn bảng bổ sung `plan_changes`, `billing_notices`, `storage_quota_windows`, `storage_quota_trash`. Bản cũ không xử lý lịch trả trước hoặc tệp được giữ. Chỉ quay lui sau khi bảo toàn các nghĩa vụ đó và xác minh tương thích theo [quy trình AWS](../../infrastructure/aws/OPERATIONS.vi.md). Quay lui mã không khôi phục tệp đã xóa.

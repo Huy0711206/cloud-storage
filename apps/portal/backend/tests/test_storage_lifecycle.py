@@ -831,3 +831,72 @@ def test_personal_abort_rejects_legacy_unbound_team_session(env):
     assert path.read_bytes()==b'pending'
     with factory() as db:
         assert db.get(UploadSession,upload_id).state=='pending'
+
+
+def test_quota_grace_and_automatic_restore_preserve_manual_trash(env, monkeypatch):
+    from app.features.storage import quota_policy as policy
+    from app.features.storage.native_models import QuotaTrash
+    _, factory = env
+    monkeypatch.setattr(policy, "send_mail", lambda *args: None)
+    monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", "enforce")
+    now = utcnow()
+    with factory() as db:
+        user = db.get(User, 1)
+        user.plan_id = db.query(Plan).filter_by(code="free").one().id
+        user.plan_expires_at = None
+        file = FileNode(owner_id=1, name="sample.pdf", size=6*1024**3)
+        manual = FileNode(owner_id=1, name="discarded.txt", size=3, deleted_at=now)
+        db.add_all([file,manual])
+        db.flush()
+        manual.trash_root_id = manual.id
+        db.commit()
+        for days in (0,29,30):
+            policy.manage_quota(db,user,now+timedelta(days=days))
+            db.commit()
+            assert bool(file.deleted_at) == (days == 30)
+        assert db.get(QuotaTrash,file.id).restore_until == now + timedelta(days=60)
+        user.plan_id = db.query(Plan).filter_by(code="basic").one().id
+        user.plan_expires_at = now + timedelta(days=61)
+        db.commit()
+        policy.recover_or_expire(db,1,now+timedelta(days=31))
+        db.expire_all()
+        assert not file.deleted_at and manual.deleted_at
+        assert db.get(QuotaTrash,file.id) is None
+
+
+def test_partial_quota_and_expiry_warning(env, monkeypatch):
+    from app.features.storage import quota_policy as policy
+    from app.features.storage.native_models import QuotaTrash
+    _, factory = env
+    monkeypatch.setattr(policy, "send_mail", lambda *args: None)
+    monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", "notify")
+    now = utcnow()
+    with factory() as db:
+        user = db.get(User, 1)
+        user.plan_id = db.query(Plan).filter_by(code="free").one().id
+        user.plan_expires_at = None
+        files = [FileNode(owner_id=1,name=name,size=4*1024**3,deleted_at=now-31*policy.DAY)
+                 for name in ("first","second")]
+        db.add_all(files)
+        db.flush()
+        first, second = [item.id for item in files]
+        for item in files:
+            item.trash_root_id = item.id
+            db.add(QuotaTrash(owner_id=1,node_id=item.id,moved_at=item.deleted_at,restore_until=now-policy.DAY))
+        db.commit()
+        policy.recover_or_expire(db,1,now)
+        assert db.get(QuotaTrash,second).restore_until == now+7*policy.DAY
+        storage.restore_node(db,user,first)
+        with pytest.raises(storage.StorageError):
+            storage.restore_node(db,user,second)
+        db.rollback()
+        entry = db.get(QuotaTrash,second)
+        entry.restore_until = now-policy.DAY
+        entry.warned_at = now-8*policy.DAY
+        db.commit()
+        policy.recover_or_expire(db,1,now)
+        assert db.get(FileNode,second)
+        monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY","enforce")
+        policy.recover_or_expire(db,1,now)
+        db.expire_all()
+        assert db.get(FileNode,second) is None and db.get(FileNode,first)
