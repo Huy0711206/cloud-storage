@@ -393,7 +393,11 @@ function OrderTable({ orders, compact = false }: { orders: Order[]; compact?: bo
             </TableCell>
             <TableCell className="whitespace-nowrap">{order.plan?.name ?? "—"}<span className="ml-1 text-muted-foreground">· {order.months} tháng</span></TableCell>
             <TableCell className="whitespace-nowrap font-medium tabular-nums">{money(order.amount_vnd)}</TableCell>
-            <TableCell><StatusBadge status={order.status} /></TableCell>
+            <TableCell><StatusBadge status={order.status} />
+              {!compact && order.status==="pending" && <Form method="post" action={"/billing/vnpay/reconcile/"+order.id}>
+                <Button type="submit" variant="outline" size="sm">Đối soát VNPay</Button>
+              </Form>}
+            </TableCell>
             {!compact && <TableCell className="font-mono text-xs">{order.gateway_txn_no || "—"}</TableCell>}
             <TableCell className="whitespace-nowrap tabular-nums">{date(order.created_at)}</TableCell>
             {!compact && <TableCell className="whitespace-nowrap tabular-nums">{date(order.paid_at ?? null)}</TableCell>}

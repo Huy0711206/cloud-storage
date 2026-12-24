@@ -106,6 +106,8 @@ def test_signed_payment_applies_plan_once_without_nextcloud(business):
     row=order(sessions);params=callback(row)
     response=client.get("/billing/vnpay/return",params=params)
     assert response.status_code==200
+    assert order(sessions).status == "pending" and not receipts
+    assert client.get("/billing/vnpay/ipn", params=params).json()["RspCode"] == "00"
     with sessions() as db:
         user=db.query(User).filter_by(email=USER_EMAIL).one()
         expiry=user.plan_expires_at
@@ -381,3 +383,85 @@ def test_cross_account_revoke_and_expiration(business):
         db.get(WebSession, target).expires_at = utcnow()
         db.commit()
     assert other.get("/admin").headers["location"] == "/login"
+
+
+@pytest.mark.parametrize("timing", ["now", "expiry", "early"])
+def test_switch_consent_schedule_and_activation(business, monkeypatch, timing):
+    client, sessions, _ = business
+    monkeypatch.setattr(mailer, "send_mail", lambda *args: None)
+    login(client)
+    with sessions() as db:
+        user = db.query(User).filter_by(email=USER_EMAIL).one()
+        user.plan_id = db.query(Plan).filter_by(code="basic").one().id
+        user.plan_expires_at = utcnow() + timedelta(days=20)
+        db.commit()
+    fields = {"plan_code": "standard", "months": 1, "timing": "now" if timing == "now" else "expiry"}
+    client.post("/billing/checkout", data=fields)
+    with sessions() as db:
+        assert db.query(Order).count() == 0
+    fields["consent"] = "switch-1"
+    client.post("/billing/checkout", data=fields)
+    client.post("/billing/checkout", data=fields)
+    row = order(sessions)
+    params = callback(row)
+    assert client.get("/billing/vnpay/ipn", params=params).json()["RspCode"] == "00"
+    with sessions() as db:
+        assert db.query(Order).count() == 1
+        user = db.query(User).filter_by(email=USER_EMAIL).one()
+        if timing != "now":
+            assert user.plan.code == "basic"
+        if timing == "expiry":
+            user.plan_expires_at = db.get(Order, row.id).change.starts_at = utcnow() - timedelta(seconds=3)
+            db.commit()
+            billing.run_maintenance(db)
+    if timing == "early":
+        client.post(f"/billing/activate/{row.id}", data={"consent": "early-1"})
+    with sessions() as db:
+        user = db.query(User).filter_by(email=USER_EMAIL).one()
+        assert user.plan.code == "standard"
+        assert utcnow() + timedelta(days=29) < user.plan_expires_at <= utcnow() + timedelta(days=30)
+
+
+def test_querydr_signature_and_incomplete_ipn(business, monkeypatch):
+    import hmac
+    client, sessions, receipts = business
+    login(client)
+    client.post("/billing/checkout", data={"plan_code":"basic","months":1})
+    row = order(sessions)
+    for status in ("", "01"):
+        params = callback(row)
+        del params["vnp_SecureHash"]
+        params["vnp_TransactionStatus"] = status
+        params["vnp_SecureHash"] = vnpay.sign(params, settings.vnpay_hash_secret)
+        assert client.get("/billing/vnpay/ipn", params=params).json()["RspCode"] == "99"
+    assert order(sessions).status == "pending" and not receipts
+    data = dict(vnp_ResponseId="1", vnp_Command="querydr", vnp_ResponseCode="00",
+                vnp_Message="ok", vnp_TmnCode="TEST-NATIVE", vnp_TxnRef=row.txn_ref,
+                vnp_Amount=str(row.amount_vnd*100), vnp_BankCode="NCB", vnp_PayDate="20261224120000",
+                vnp_TransactionNo="123", vnp_TransactionType="01", vnp_TransactionStatus="00",
+                vnp_OrderInfo="test", vnp_PromotionCode="", vnp_PromotionAmount="")
+    payload = "|".join(data.values()).encode()
+    data["vnp_SecureHash"] = hmac.digest(settings.vnpay_hash_secret.encode(), payload, "sha512").hex()
+    def reply(url, json, timeout):
+        assert json["vnp_TxnRef"] == row.txn_ref and json["vnp_Command"] == "querydr"
+        return httpx.Response(200, json=data, request=httpx.Request("POST",url))
+    monkeypatch.setattr(httpx, "post", reply)
+    assert vnpay.query_transaction(row,"127.0.0.1") == data
+    data["vnp_Amount"] = "1"
+    with pytest.raises(ValueError):
+        vnpay.query_transaction(row,"127.0.0.1")
+
+
+def test_expiry_reminder_is_sent_once(business, monkeypatch):
+    _, sessions, _ = business
+    sent = []
+    monkeypatch.setattr(mailer, "delivery_configured", lambda: True)
+    monkeypatch.setattr(mailer, "send_mail", lambda *args: sent.append(args))
+    with sessions() as db:
+        user = db.query(User).filter_by(email=USER_EMAIL).one()
+        user.plan_id = db.query(Plan).filter_by(code="basic").one().id
+        user.plan_expires_at = utcnow()+timedelta(days=3)
+        db.commit()
+        billing.send_billing_notices(db)
+        billing.send_billing_notices(db)
+        assert len(sent) == 1

@@ -21,7 +21,12 @@ export function Form({children,onSubmit,...props}:ComponentProps<"form">) {
  const [offline,setOffline]=useState(false)
  const ref=useRef<HTMLFormElement>(null)
  useEffect(()=>{const reset=()=>setPending(false);window.addEventListener("pageshow",reset);return()=>window.removeEventListener("pageshow",reset)},[])
- useEffect(()=>{ref.current?.querySelectorAll<HTMLButtonElement>('button[type="submit"]').forEach(button=>{button.disabled=pending})},[pending])
+ useEffect(()=>{
+   if(!pending || !ref.current)return
+   const buttons=ref.current.querySelectorAll<HTMLButtonElement>('button[type="submit"]:enabled')
+   buttons.forEach(button=>{button.disabled=true})
+   return ()=>buttons.forEach(button=>{button.disabled=false})
+ },[pending])
  return <form {...props} ref={ref} aria-busy={pending} data-pending={pending||undefined} onSubmit={event=>{
    onSubmit?.(event); if(event.defaultPrevented)return
    if(!navigator.onLine && !["localhost","127.0.0.1","[::1]"].includes(location.hostname)){event.preventDefault();setOffline(true);return}
@@ -30,7 +35,7 @@ export function Form({children,onSubmit,...props}:ComponentProps<"form">) {
 }
 
 export function StatusBadge({status}:{status:string}) {
- const map:Record<string,[string,string]>={paid:["Đã thanh toán","success"],pending:["Chờ thanh toán","warning"],failed:["Thất bại","danger"],verified:["Đã xác thực","success"],active:["Đang hoạt động","success"],locked:["Đã khóa","danger"]}
+ const map:Record<string,[string,string]>={review:["Cần đối soát","warning"],paid:["Đã thanh toán","success"],pending:["Chờ thanh toán","warning"],failed:["Thất bại","danger"],verified:["Đã xác thực","success"],active:["Đang hoạt động","success"],locked:["Đã khóa","danger"]}
  const [label,tone]=map[status]||[status,"neutral"]
  return <Badge variant="outline" data-tone={tone}>{tone==="success"?<CheckCircle2 data-icon="inline-start" aria-hidden/>:tone==="danger"?<AlertCircle data-icon="inline-start" aria-hidden/>:null}{label}</Badge>
 }

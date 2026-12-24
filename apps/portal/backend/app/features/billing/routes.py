@@ -1,3 +1,4 @@
+from datetime import timedelta
 import re
 import secrets
 from fastapi import APIRouter, Depends, Form, Request
@@ -5,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.models import Order, Plan, User
+from app.core.models import Order, Plan, PlanChange, User, utcnow
 from app.shared.http import flash, require_user
 from app.features.billing import service as services
 from app.features.payments import vnpay
@@ -21,6 +22,7 @@ def _client_ip(request: Request) -> str:
 
 @router.post("/checkout")
 def checkout(request: Request, plan_code: str = Form(...), months: int = Form(...),
+             timing: str = Form("now"), consent: str = Form(""),
              db: Session = Depends(get_db), user: User = Depends(require_user)):
     plan = db.query(Plan).filter_by(code=plan_code, is_active=True).first()
     if not plan or plan.price_vnd <= 0 or months not in services.MONTH_CHOICES:
@@ -30,13 +32,36 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
         flash(request, "Cổng thanh toán VNPay chưa được cấu hình (VNPAY_TMN_CODE / VNPAY_HASH_SECRET).", "error")
         return RedirectResponse("/dashboard", status_code=303)
 
+    user = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
+    now = utcnow()
+    changing = user.plan_id != plan.id and user.plan_expires_at and user.plan_expires_at > now
+    if changing:
+        if consent != "switch-1" or timing not in ("now", "expiry"):
+            flash(request, "Vui lòng xác nhận điều khoản chuyển gói.", "error")
+            return RedirectResponse("/dashboard#plans", status_code=303)
+        if plan.quota_gb < user.plan.quota_gb and timing != "expiry":
+            flash(request, "Gói thấp hơn sẽ bắt đầu khi gói hiện tại hết hạn.", "error")
+            return RedirectResponse("/dashboard#plans", status_code=303)
+    else:
+        timing = "now"
+    if services.scheduled_change(db, user.id):
+        flash(request, "Bạn đã có một gói chờ kích hoạt.", "error")
+        return RedirectResponse("/dashboard#plans", status_code=303)
+    pending = db.query(Order).filter(Order.user_id == user.id, Order.status == "pending",
+                                     Order.created_at > now - timedelta(minutes=15)).first()
+    if pending:
+        flash(request, "Đã có đơn chờ thanh toán trong 15 phút. Vui lòng kiểm tra đơn hàng.", "error")
+        return RedirectResponse("/dashboard#orders", status_code=303)
     order = Order(user_id=user.id, plan_id=plan.id, months=months,
                   amount_vnd=services.calc_amount(plan, months), txn_ref=secrets.token_hex(8).upper())
+    if changing:
+        order.change = PlanChange(previous_plan_id=user.plan_id, timing=timing,
+                                  terms_version=consent, starts_at=user.plan_expires_at if timing == "expiry" else None)
     db.add(order)
     db.commit()
 
     url = vnpay.build_payment_url(
-        txn_ref=order.txn_ref,
+        txn_ref=order.txn_ref, created_at=order.created_at,
         amount_vnd=order.amount_vnd,
         order_info=f"Thanh toan goi {plan.code} {months} thang don {order.id}",  # không dấu theo khuyến nghị VNPay
         ip_addr=_client_ip(request),
@@ -44,3 +69,18 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
     )
     return RedirectResponse(url, status_code=303)
 
+
+
+@router.post("/activate/{order_id}")
+def activate_early(order_id: int, request: Request, consent: str = Form(""),
+                   db: Session = Depends(get_db), user: User = Depends(require_user)):
+    user = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
+    change = services.scheduled_change(db, user.id)
+    if (not change or change.order_id != order_id or consent != "early-1"
+            or change.order.plan.quota_gb <= user.plan.quota_gb):
+        flash(request, "Không thể kích hoạt sớm gói này.", "error")
+    else:
+        services.apply_change(db, user, change, utcnow(), early=True)
+        db.commit()
+        flash(request, "Đã kích hoạt gói mới.", "success")
+    return RedirectResponse("/dashboard#plans", status_code=303)

@@ -97,6 +97,9 @@ def grant_plan(request: Request, user_id: int, plan_code: str = Form(...), month
     if plan.price_vnd > 0 and months not in services.MONTH_CHOICES:
         flash(request, "Thời hạn không hợp lệ.", "error")
         return _back()
+    if services.scheduled_change(db, user.id):
+        flash(request, "Đã có gói trả trước chờ kích hoạt. Không thể ghi đè lịch này.", "error")
+        return _back()
     before = plan_state(db, user)
     if plan.price_vnd == 0:
         services.set_free(db, user, commit=False)

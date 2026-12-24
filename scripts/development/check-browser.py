@@ -25,9 +25,10 @@ with SessionLocal() as db:
     for email, name, code in (
         ("browser-owner@gmail.com", "Chủ kho thử nghiệm", "premium"),
         ("browser-member@gmail.com", "Thành viên thử nghiệm", "free"),
+        ("browser-billing@gmail.com", "Kiểm thử chuyển gói", "basic"),
     ):
         plan = db.query(Plan).filter_by(code=code).one()
-        expiry = utcnow() + timedelta(days=3) if code == "premium" else None
+        expiry = utcnow() + timedelta(days=3) if code != "free" else None
         db.add(User(email=email, full_name=name, password_hash=hash_password("CloudBox-QA-Example-65"),
                     plan_id=plan.id, plan_expires_at=expiry, is_verified=True))
     db.commit()
@@ -191,6 +192,23 @@ def exercise(base, channel):
             guest = new_page()
             for page in (owner, member, guest):
                 page.set_default_timeout(12000)
+            billing = new_page(viewport={"width": 390, "height": 844})
+            login(billing, base, "browser-billing@gmail.com")
+            billing.goto(base + "/dashboard#plans")
+            billing.get_by_role("button", name="Chọn gói", exact=True).last.click()
+            dialog = billing.get_by_role("dialog")
+            submit = dialog.get_by_role("button", name="Tiếp tục với VNPay")
+            expect(submit).to_be_disabled()
+            expect(dialog.locator('input[value="expiry"]')).to_be_checked()
+            dialog.get_by_role("checkbox").check()
+            expect(submit).to_be_enabled()
+            dialog.locator('input[value="now"]').check()
+            expect(submit).to_be_disabled()
+            expect(dialog.get_by_role("alert")).to_contain_text("không cộng dồn")
+            dialog.get_by_role("checkbox").check()
+            expect(submit).to_be_enabled()
+            click_button(billing, "Quay lại")
+            print("Browser: mobile upgrade timing and explicit consent", flush=True)
             login(owner, base, OWNER)
             print("Browser: login, personal storage, search, preview, sharing, restore", flush=True)
             personal_flow(owner, base, guest)

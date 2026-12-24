@@ -52,6 +52,7 @@ class Order(Base):
     amount_vnd: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | paid | failed
     txn_ref: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    change: Mapped["PlanChange | None"] = relationship(back_populates="order")
     gateway_txn_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -68,3 +69,26 @@ class WebSession(Base):
     device: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class PlanChange(Base):
+    __tablename__ = "plan_changes"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    previous_plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"))
+    timing: Mapped[str] = mapped_column(String(12))
+    terms_version: Mapped[str] = mapped_column(String(20))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    early_consent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    order: Mapped[Order] = relationship(back_populates="change")
+
+
+class BillingNotice(Base):
+    __tablename__ = "billing_notices"
+    event_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    message: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)

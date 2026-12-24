@@ -1,6 +1,7 @@
 """Public UI bootstrap. Only explicitly allow-listed fields reach the browser."""
 import json
 from pathlib import Path
+from app.core.config import settings
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static" / "ui"
 
@@ -37,6 +38,7 @@ def user(u):
 def order(o, include_user=False):
     return {
         **{key: getattr(o, key) for key in ("id", "months", "amount_vnd", "status", "txn_ref", "gateway_txn_no")},
+        "scheduled_at": _dt(o.change.starts_at) if o.status == "paid" and o.change and not o.change.activated_at else None,
         "created_at": _dt(o.created_at), "paid_at": _dt(o.paid_at),
         "plan": plan(o.plan), "user": user(o.user) if include_user else None,
     }
@@ -45,6 +47,7 @@ def payload(name, current, ctx, flashes, nc_public_url):
     page = name.removesuffix(".html")
     admin = bool(current and current.role == "admin")
     return {
+        "payment_sandbox": settings.vnpay_pay_url.startswith("https://sandbox.vnpayment.vn/"),
         "page": page, "user": user(current), "csrf_token": ctx.get("csrf_token", ""),
         "plans": [plan(p) for p in ctx.get("plans", [])],
         "orders": [order(o, admin) for o in ctx.get("orders", [])],
