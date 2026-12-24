@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base
 from app.core.models import Plan,User
+from app.features.storage import collaboration_models  # noqa: F401 — Register team tables for isolated runs.
 from app.features.storage import migrate
 from app.features.storage.native_models import FileNode
 from app.features.storage.migration_models import FileVersion

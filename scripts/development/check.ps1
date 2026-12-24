@@ -41,7 +41,14 @@ function Invoke-CloudStep([string]$Label,[string]$Exe,[string[]]$Arguments) {
 function Invoke-CloudTests([string]$Name,[string[]]$Selection) {
     [void][IO.Directory]::CreateDirectory($report)
     $xmlFile = Join-Path $report "$Name.xml"
-    Invoke-CloudStep $Name $python (@('-m','pytest','-q','--tb=short',"--junitxml=$xmlFile") + $Selection)
+    $testTemp = Join-Path ([IO.Path]::GetTempPath()) ('cloudbox-pytest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        Invoke-CloudStep $Name $python (@('-m','pytest','-q','-p','no:cacheprovider','--tb=short',"--basetemp=$testTemp","--junitxml=$xmlFile") + $Selection)
+    } finally {
+        if ([IO.Directory]::Exists($testTemp)) {
+            [IO.Directory]::Delete($testTemp, $true)
+        }
+    }
     $suite = ([xml](Get-Content -LiteralPath $xmlFile -Raw)).testsuites.testsuite
     if ([int]$suite.tests -le [int]$suite.skipped) {throw "No executed tests in $Name"}
     if ($Name -in 'postgres','infra' -and [int]$suite.skipped) {throw "Unexpected skips in $Name"}
