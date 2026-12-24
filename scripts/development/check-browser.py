@@ -4,6 +4,7 @@ import json
 import secrets
 import socket
 import subprocess
+import sys
 from time import monotonic, sleep
 from http.client import HTTPException
 from urllib.request import ProxyHandler, build_opener
@@ -221,12 +222,11 @@ def exercise(base, channel):
             browser.close()
 
 
-def check_local(channel):
+def check_local(channel, *, preview=False):
     """Local fallback exercises a built UI and test server, not the release image."""
     import os
     from pathlib import Path
     import shutil
-    import sys
     import tempfile
 
     root = Path(__file__).resolve().parents[2]
@@ -234,7 +234,10 @@ def check_local(channel):
     if not (dist / ".vite/manifest.json").is_file():
         raise RuntimeError("Build the frontend before --local")
     base, port = local_url()
-    with tempfile.TemporaryDirectory(prefix="cloudbox-ui-") as work:
+    parent = root / "artifacts/harness" if preview else None
+    if parent:
+        parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cloudbox-ui-", dir=parent) as work:
         files = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "apps/portal/backend/app"], cwd=root)
         for name in filter(None, files.decode().split("\0")):
@@ -255,8 +258,13 @@ def check_local(channel):
             if proc.poll() is not None:
                 raise RuntimeError("Portal failed to start")
             subprocess.run([sys.executable, "-c", SEED], cwd=work, env=env, check=True)
-            exercise(base, channel)
-            print("Local browser checks passed")
+            if preview:
+                print(f"Local demo only: {base}/login", flush=True)
+                print(f"Email: {OWNER} | Password: {PASSWORD}", flush=True)
+                input("Press Enter to stop and delete all demo data. ")
+            else:
+                exercise(base, channel)
+                print("Local browser checks passed")
         finally:
             proc.terminate()
             proc.wait(timeout=15)
@@ -286,10 +294,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--local", action="store_true")
+    mode.add_argument("--preview", action="store_true", help="Run a disposable local demo until Enter")
     mode.add_argument("--image", help="Local Portal image produced by docker build")
     parser.add_argument("--channel", choices=["msedge", "chrome", "chromium"])
     args = parser.parse_args()
-    if args.local:
-        check_local(args.channel)
+    if args.local or args.preview:
+        check_local(args.channel, preview=args.preview)
     else:
-        check(args.image, args.channel)
+        check(args.image, args.channel or ("msedge" if sys.platform == "win32" else None))

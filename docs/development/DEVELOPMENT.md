@@ -2,6 +2,12 @@
 
 Source hiện hành: apps/portal/frontend (React), apps/portal/backend (FastAPI app.main:app). Đăng ký/OTP tại authentication; tài khoản tại accounts; kho tại storage; gói/giá tại billing; callback/chữ ký/giao dịch tại payments; quản trị tại administration. Không còn source/build/test gateway hoặc Mailpit/Nextcloud.
 
+## Chạy thử trên Windows khi không có Docker
+
+Sau khi cài môi trường Python bên dưới và build frontend, chạy `.\start-local.cmd --preview` từ gốc dự án. Mở địa chỉ hiển thị trong cửa sổ lệnh rồi đăng nhập bằng tài khoản mẫu in ngay bên dưới. Chỉ dùng dữ liệu thử. Mỗi lần mở tạo một kho riêng trên máy với SQLite và bản giao diện đã build gần nhất. Khi sửa giao diện, chạy `pnpm --dir apps/portal/frontend build` trước khi mở lại.
+
+Nhấn Enter trong cửa sổ lệnh để dừng và xóa dữ liệu của phiên thử. Chế độ này không cần cấu hình AWS, SMTP hay OAuth. Lệnh `.\start-local.cmd` không có tham số vẫn dùng Docker như trước.
+
 ## Kiểm tra trước khi gửi bản mới
 
 Từ gốc repo dùng PowerShell 7, uv, Python 3.12, Node.js 24 và pnpm 11.25.0. Thiết lập một lần trên máy mới. Không cấu hình hooksPath nếu đã có hook riêng, hãy tích hợp lệnh kiểm tra staged vào hook đang dùng.
