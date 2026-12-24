@@ -27,7 +27,7 @@ import { PublicPage } from "@/features/public/PublicPage"
 import { EmptyState, money, quota } from "@/shared/ui"
 import type { PageData, Plan } from "@/shared/types"
 import "@/styles/landing.css"
-import "@/styles/landing-v2.css"
+import "@/styles/landing-home.css"
 import {usePlanBenefits,benefitsFor,planDescription,PlanFeatureList,PlanComparison,PlanCapacityNotice} from "@/features/billing/benefits"
 
 export function LandingPage({ data }: { data: PageData }) {
@@ -72,7 +72,7 @@ export function LandingPage({ data }: { data: PageData }) {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
     if (motion.matches) return
     const cards = document.querySelectorAll<HTMLElement>(
-      ".landing-v2 #plans .preview-public-section-heading, .landing-v2 .preview-public-plan"
+      ".landing-home #plans .preview-public-section-heading, .landing-home .preview-public-plan"
     )
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -102,7 +102,7 @@ export function LandingPage({ data }: { data: PageData }) {
     : "/register"
 
   return (
-    <div className="preview-public-home landing-v2">
+    <div className="preview-public-home landing-home">
       <section className="preview-public-hero" aria-labelledby="preview-home-title">
         <div className="preview-public-hero-copy">
           <h1 id="preview-home-title">Mọi tệp của bạn<br /><span>trong tầm tay.</span></h1>

@@ -1,5 +1,5 @@
 
-html[data-cloudbox=unified][data-ui=preview] .public-shell:has(.landing-v2) {
+html[data-cloudbox=unified][data-ui=preview] .public-shell:has(.landing-home) {
   --ocean: #1959d3;
   --ocean-link: #1959d3;
   --primary: var(--ocean);
@@ -27,7 +27,7 @@ html[data-cloudbox=unified][data-ui=preview] .public-shell:has(.landing-v2) {
   & .cb-discovery-copy > span, & .cb-discovery-copy button {color:var(--ocean-link)}
   & .preview-public-plan[data-featured=true] {border-color:var(--ocean-link)}
 }
-html[data-cloudbox=unified][data-ui=preview]:is(.dark,:has(.dark .landing-v2)) .public-shell:has(.landing-v2) {
+html[data-cloudbox=unified][data-ui=preview]:is(.dark,:has(.dark .landing-home)) .public-shell:has(.landing-home) {
   --foreground:#edf6ff;
   --ocean-link:#8dbfff;
   --muted-foreground:#b5cae8;
@@ -36,7 +36,7 @@ html[data-cloudbox=unified][data-ui=preview]:is(.dark,:has(.dark .landing-v2)) .
   background: radial-gradient(ellipse 68% 580px at 82% 300px, #153e73, transparent), #071c3a;
 }
 
-html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
+html[data-cloudbox=unified][data-ui=preview] .landing-home.preview-public-home {
   max-width: 1320px;
   padding-inline: clamp(20px,5vw,72px);
   & .preview-public-hero {
@@ -86,17 +86,17 @@ html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
   @media (min-width:575px) and (max-width:1160px) {
     & .preview-public-plans { grid-template-columns: repeat(2,minmax(0,1fr)) }
   }
-  & .v2-folder { margin-inline: auto 0 }
-  & .v2-landscape {
+  & .hero-folder { margin-inline: auto 0 }
+  & .hero-landscape {
     filter: saturate(.75);
     border-radius: 1cqw;
     transition: transform .35s ease;
   }
-  & .v2-pocket { background: linear-gradient(#f7f8faf0,#dedfe4ed) }
-  & .v2-pocket small { font-size: .95em; font-weight: 500 }
-  & .v2-pocket div svg:last-child { color: #326852 }
+  & .hero-pocket { background: linear-gradient(#f7f8faf0,#dedfe4ed) }
+  & .hero-pocket small { font-size: .95em; font-weight: 500 }
+  & .hero-pocket div svg:last-child { color: #326852 }
   @media (hover:hover) and (prefers-reduced-motion:no-preference) {
-    & .v2-folder:hover .v2-landscape { transform: translateY(-3%) rotate(-4deg) }
+    & .hero-folder:hover .hero-landscape { transform: translateY(-3%) rotate(-4deg) }
   }
   @media (max-width:800px) {
     & .preview-public-hero {
@@ -114,11 +114,11 @@ html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
     & .preview-public-hero-actions { width: auto; justify-content: center; gap: 6px }
     & .preview-public-hero-actions a { flex: none; padding-inline: 18px }
     & .preview-public-free-note { font-size: 12px }
-    & .v2-folder { margin-inline: auto; width: 91% }
+    & .hero-folder { margin-inline: auto; width: 91% }
   }
 }
 
-.landing-v2 .cb-discovery {
+.landing-home .cb-discovery {
   display:grid;
   grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
   align-items:center;
@@ -161,36 +161,36 @@ html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
   & button:disabled {opacity:.45;cursor:default;text-decoration:none}
 }
 
-.landing-v2 .period-select {display:flex;width:fit-content;max-width:100%;padding:4px;background:var(--muted);border-radius:30px;gap:2px;margin:12px auto 0}
+.landing-home .period-select {display:flex;width:fit-content;max-width:100%;padding:4px;background:var(--muted);border-radius:30px;gap:2px;margin:12px auto 0}
 .period-select button {min-height:42px;border-radius:26px;padding:0 clamp(10px,3vw,24px);font-size:14px;cursor:pointer;color:var(--foreground);font-weight:600}
 .period-select button[aria-pressed=true]{background:var(--primary);color:white}
 .period-select button:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
-.landing-v2 .period-summary {font-size:14px;text-align:center;color:var(--muted-foreground);margin:0 auto 12px}
-.landing-v2 .preview-public-plan-price {flex-wrap:wrap;row-gap:4px}
+.landing-home .period-summary {font-size:14px;text-align:center;color:var(--muted-foreground);margin:0 auto 12px}
+.landing-home .preview-public-plan-price {flex-wrap:wrap;row-gap:4px}
 
 /* Keep native anchor navigation, URL history and keyboard behavior. */
 @media (prefers-reduced-motion: no-preference) {
-  html:has(.landing-v2), .public-shell:has(.landing-v2) {
+  html:has(.landing-home), .public-shell:has(.landing-home) {
     scroll-behavior: smooth;
   }
-  .landing-v2 .pricing-enter {
+  .landing-home .pricing-enter {
     animation: cb-price-in 620ms cubic-bezier(.2,.75,.25,1) backwards;
   }
-  .landing-v2 .preview-public-plan.pricing-enter {
+  .landing-home .preview-public-plan.pricing-enter {
     animation-delay: 45ms;
   }
   @media (min-width: 760px) {
-    .landing-v2 .preview-public-plan.pricing-enter:nth-child(2) { animation-delay: 85ms }
-    .landing-v2 .preview-public-plan.pricing-enter:nth-child(3) { animation-delay: 125ms }
-    .landing-v2 .preview-public-plan.pricing-enter:nth-child(4) { animation-delay: 165ms }
+    .landing-home .preview-public-plan.pricing-enter:nth-child(2) { animation-delay: 85ms }
+    .landing-home .preview-public-plan.pricing-enter:nth-child(3) { animation-delay: 125ms }
+    .landing-home .preview-public-plan.pricing-enter:nth-child(4) { animation-delay: 165ms }
   }
-  .landing-v2 .v2-landscape {
+  .landing-home .hero-landscape {
     animation: cb-photo-in 1050ms cubic-bezier(.18,.75,.24,1) both;
   }
-  .landing-v2 .preview-public-hero-actions a[href="#plans"] svg {
+  .landing-home .preview-public-hero-actions a[href="#plans"] svg {
     transition: translate 280ms ease;
   }
-  .landing-v2 .preview-public-hero-actions a[href="#plans"]:is(:hover,:focus-visible) svg {
+  .landing-home .preview-public-hero-actions a[href="#plans"]:is(:hover,:focus-visible) svg {
     translate: 0 3px;
   }
 }
@@ -204,21 +204,21 @@ html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
 }
 
 @media (min-width: 1060px) {
-  html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home .preview-public-plans {
+  html[data-cloudbox=unified][data-ui=preview] .landing-home.preview-public-home .preview-public-plans {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: clamp(12px, 1.3vw, 18px);
   }
-  .landing-v2 .preview-public-plan { --card-spacing: clamp(14px, 1.5vw, 22px) }
+  .landing-home .preview-public-plan { --card-spacing: clamp(14px, 1.5vw, 22px) }
 }
 @media (min-width: 1060px) and (max-height: 820px) {
-  .landing-v2 .preview-public-plan { --card-spacing: 14px; gap: 12px }
-  .landing-v2 .preview-public-plan [data-slot=card-header] { gap: 6px }
+  .landing-home .preview-public-plan { --card-spacing: 14px; gap: 12px }
+  .landing-home .preview-public-plan [data-slot=card-header] { gap: 6px }
 }
 
 /* The page moves through two soft edges. No scroll event handlers or layout shifts. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: scroll(root block)) {
-    .landing-v2::before, .landing-v2::after {
+    .landing-home::before, .landing-home::after {
       content: "";
       position: fixed;
       inset-inline: 0;
@@ -233,18 +233,18 @@ html[data-cloudbox=unified][data-ui=preview] .landing-v2.preview-public-home {
       animation: cb-edge-fade 1s linear both;
       animation-timeline: scroll(root block);
     }
-    .landing-v2::before {
+    .landing-home::before {
       top: 0;
       animation-range: 0px 110px;
     }
-    .landing-v2::after {
+    .landing-home::after {
       bottom: 0;
       transform: rotate(180deg);
       animation-direction: reverse;
       animation-range: calc(100% - 110px) 100%;
     }
-    .landing-v2:has(:focus-visible)::before,
-    .landing-v2:has(:focus-visible)::after {
+    .landing-home:has(:focus-visible)::before,
+    .landing-home:has(:focus-visible)::after {
       visibility: hidden;
     }
   }

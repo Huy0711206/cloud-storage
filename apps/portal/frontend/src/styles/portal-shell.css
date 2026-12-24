@@ -1,4 +1,4 @@
-html[data-cloudbox=unified][data-ui=preview] .shell-v2 {
+html[data-cloudbox=unified][data-ui=preview] .portal-shell {
   --primary: var(--cb-ink);
   --primary-foreground: var(--cb-panel);
   --sidebar-accent-foreground: var(--cb-ink);
@@ -68,40 +68,40 @@ html[data-cloudbox=unified][data-ui=preview] .shell-v2 {
   color: var(--cb-ink);
   box-shadow:0 8px 28px rgb(0 0 0 / .1);
 }
-html[data-cloudbox=unified][data-ui=preview] .shell-v2 #shell-theme .cb-theme label {min-width:42px;min-height:42px}
+html[data-cloudbox=unified][data-ui=preview] .portal-shell #shell-theme .cb-theme label {min-width:42px;min-height:42px}
 
-html[data-cloudbox=unified] .shell-v2 .preview-overview {
+html[data-cloudbox=unified] .portal-shell .preview-overview {
   --feature-surface:var(--cb-panel);
   --preview-blue:var(--cb-ink);
   --preview-ink:var(--cb-ink);
   --preview-cloud:var(--cb-rule);
 }
-.shell-v2 .preview-vault:before {display:none}
-.shell-v2 .preview-overview .preview-icon-tile,
-.shell-v2 .preview-overview .preview-percent {background:var(--cb-rule);color:var(--cb-ink)}
-.shell-v2 .preview-quick-action:focus-visible {outline:2px solid currentColor;outline-offset:3px}
-.shell-v2 .preview-capacity-number {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.shell-v2 .preview-account-row span,.shell-v2 .cb-inspector dd {overflow-wrap:anywhere}
-.shell-v2 .cb-inspector img {width:100%;max-height:35dvh;object-fit:contain;background:var(--cb-rule);margin:18px 0}
+.portal-shell .preview-vault:before {display:none}
+.portal-shell .preview-overview .preview-icon-tile,
+.portal-shell .preview-overview .preview-percent {background:var(--cb-rule);color:var(--cb-ink)}
+.portal-shell .preview-quick-action:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+.portal-shell .preview-capacity-number {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.portal-shell .preview-account-row span,.portal-shell .cb-inspector dd {overflow-wrap:anywhere}
+.portal-shell .cb-inspector img {width:100%;max-height:35dvh;object-fit:contain;background:var(--cb-rule);margin:18px 0}
 
-.shell-v2 .preview-detail-page {
+.portal-shell .preview-detail-page {
   container: detail / inline-size;
   min-width: 0;
 }
-.shell-v2 .preview-detail-page :is(.profile-details dd, [data-slot=empty-description]) {
+.portal-shell .preview-detail-page :is(.profile-details dd, [data-slot=empty-description]) {
   overflow-wrap: anywhere;
 }
-.shell-v2 .preview-detail-page [data-slot=empty] {
+.portal-shell .preview-detail-page [data-slot=empty] {
   padding: clamp(24px, 6cqi, 64px) 16px;
   background: var(--cb-panel);
   border: 1px dashed var(--border);
   border-radius: 16px;
 }
-.shell-v2 .preview-detail-page [data-slot=table-container] {
+.portal-shell .preview-detail-page [data-slot=table-container] {
   max-width: 100%;
   overflow-x: auto;
 }
-.shell-v2 .cb-reset {
+.portal-shell .cb-reset {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -111,22 +111,22 @@ html[data-cloudbox=unified] .shell-v2 .preview-overview {
   background: var(--muted);
   font-size: 13px;
 }
-.shell-v2 .cb-reset span {min-width:0;overflow-wrap:anywhere}
-.shell-v2 .files-tools button[data-active=true] {background:var(--foreground);color:var(--background)}
+.portal-shell .cb-reset span {min-width:0;overflow-wrap:anywhere}
+.portal-shell .files-tools button[data-active=true] {background:var(--foreground);color:var(--background)}
 @container detail (max-width: 1000px) {
-  .shell-v2 .preview-detail-page .pricing-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .portal-shell .preview-detail-page .pricing-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container detail (max-width: 720px) {
-  .shell-v2 .preview-detail-page :is(.settings-grid,.current-plan [data-slot=card-content]) {grid-template-columns:minmax(0,1fr)}
-  .shell-v2 .preview-detail-page .order-filter-mobile {display:flex;max-width:none!important}
-  .shell-v2 .preview-detail-page .order-filter-desktop {display:none!important}
-  .shell-v2 .preview-detail-page .order-filters {flex-wrap:wrap}
-  .shell-v2 .preview-detail-page .files-tools {max-width:100%;flex-wrap:wrap}
-  .shell-v2 .preview-detail-page .files-tools.mb-3 select {flex:1 1 125px;min-width:0;max-width:100%}
-  .shell-v2 .preview-detail-page .plan-period {flex-wrap:wrap}
+  .portal-shell .preview-detail-page :is(.settings-grid,.current-plan [data-slot=card-content]) {grid-template-columns:minmax(0,1fr)}
+  .portal-shell .preview-detail-page .order-filter-mobile {display:flex;max-width:none!important}
+  .portal-shell .preview-detail-page .order-filter-desktop {display:none!important}
+  .portal-shell .preview-detail-page .order-filters {flex-wrap:wrap}
+  .portal-shell .preview-detail-page .files-tools {max-width:100%;flex-wrap:wrap}
+  .portal-shell .preview-detail-page .files-tools.mb-3 select {flex:1 1 125px;min-width:0;max-width:100%}
+  .portal-shell .preview-detail-page .plan-period {flex-wrap:wrap}
 }
 @container detail (max-width: 570px) {
-  .shell-v2 .preview-detail-page .pricing-grid {grid-template-columns:minmax(0,1fr)}
-  .shell-v2 .preview-detail-page .files-tools button {min-height:38px;min-width:38px}
-  .shell-v2 .preview-detail-page .files-toolbar .files-sort {max-width:110px}
+  .portal-shell .preview-detail-page .pricing-grid {grid-template-columns:minmax(0,1fr)}
+  .portal-shell .preview-detail-page .files-tools button {min-height:38px;min-width:38px}
+  .portal-shell .preview-detail-page .files-toolbar .files-sort {max-width:110px}
 }

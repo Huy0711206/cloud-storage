@@ -1,12 +1,12 @@
 /* Shared B2 palette, including dialogs rendered outside the sidebar provider. */
-html[data-cloudbox=unified][data-ui=preview]:not(.dark):has(.shell-v2[data-look=sky]) {
+html[data-cloudbox=unified][data-ui=preview]:not(.dark):has(.portal-shell[data-look=sky]) {
  --primary:#1959d3; --primary-foreground:#fff; --ring:#3178ef;
  --accent:#e9f4ff; --accent-foreground:#124cae; --border:#dce8f8;
  --popover-foreground:#122f59; --sidebar-accent:#e5f2ff; --sidebar-accent-foreground:#1355bd;
  & :is([data-slot=dialog-content],[data-slot=dropdown-menu-content],[data-slot=popover-content]){
    border:1px solid #d8e6fa; border-radius:18px; box-shadow:0 16px 58px #0e428522;
  }
- & .shell-v2[data-look=sky] {
+ & .portal-shell[data-look=sky] {
    --primary:#1959d3; --tide:#154fb7; --cb-accent:var(--primary);
    --sky-shadow:0 4px 18px #164c9508,0 1px 3px #164c9506;
    & .workspace-inset {background:linear-gradient(165deg,#e7f3ff,transparent 440px),#f5f9ff}
@@ -34,7 +34,7 @@ html[data-cloudbox=unified][data-ui=preview]:not(.dark):has(.shell-v2[data-look=
  }
 }
 @media(prefers-reduced-motion:no-preference){
- html[data-cloudbox=unified][data-ui=preview] .shell-v2[data-look=sky] {
+ html[data-cloudbox=unified][data-ui=preview] .portal-shell[data-look=sky] {
    & :is([data-slot=button],.preview-quick-action,.plan-border,[data-slot=sidebar-menu-button] svg) {
      transition:translate .23s ease,box-shadow .23s ease,background-color .18s,color .18s,border-color .18s;
    }
@@ -49,9 +49,9 @@ html[data-cloudbox=unified][data-ui=preview]:not(.dark):has(.shell-v2[data-look=
  }
 }
 @media(prefers-reduced-motion:reduce){
- html:has(.shell-v2[data-look=sky]) body * {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+ html:has(.portal-shell[data-look=sky]) body * {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
-html[data-cloudbox=unified][data-ui=preview]:not(.dark) .public-shell:not(:has(.landing-v2)){
+html[data-cloudbox=unified][data-ui=preview]:not(.dark) .public-shell:not(:has(.landing-home)){
  --cb-ink:#103467;--cb-secondary:#49688e;--cb-rule:#d2e4fb;--cb-muted:#eff6ff;--cb-accent:#1959d3;--cb-on-accent:white;--cb-tint:#e5f1ff;--primary:#1959d3;--foreground:#103467;
  background:linear-gradient(#eaf5ff,white);
  & .auth-layout{background:white;box-shadow:0 18px 65px #145db914}
@@ -99,7 +99,7 @@ html[data-cloudbox=unified][data-ui=preview]:not(.dark) .public-shell {
  & .auth-form-panel input:focus{border-color:#1959d3}
  @media(max-width:767px){& .public-header a[href="/login"]{background:#1959d3;color:white}}
 }
-html[data-cloudbox=unified][data-ui=preview] .shell-v2[data-look=sky] .sky-nav {
+html[data-cloudbox=unified][data-ui=preview] .portal-shell[data-look=sky] .sky-nav {
  & [data-nav=favorites] svg{color:#b67305}
  & [data-nav=teams] svg,& [data-nav=shared] svg{color:#008581}
  & [data-nav=trash] svg{color:#b84656}

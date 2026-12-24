@@ -1,6 +1,6 @@
 import {createPortal} from "react-dom"
 import {FileImage,FileText,FileSpreadsheet,SlidersHorizontal} from "lucide-react"
-import "./storage-v2.css"
+import "./storage-workspace.css"
 import {directUpload,openSession} from "./directUpload"
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react"
 import {ArrowLeft,Check,ChevronRight,Copy,Download,Eye,File,Folder,FolderPlus,FolderUp,Info,Link2,Loader2,MoreHorizontal,Pencil,RefreshCw,Search,Share2,Star,Trash2,Undo2,Upload,X} from "lucide-react"
@@ -362,7 +362,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
   </DropdownMenuGroup></DropdownMenuContent></DropdownMenu>
 
   const searchField=<div className="files-search"><Search aria-hidden/><Input type="search" aria-label="Tìm tệp hoặc thư mục" placeholder="Tìm tệp hoặc thư mục" value={query} onChange={event=>setQuery(event.target.value)}/></div>
-  return <div className={writable?"storage-v2":"contents"}><section className="native-files" aria-label={title}>
+  return <div className={writable?"storage-workspace":"contents"}><section className="native-files" aria-label={title}>
     <PageHeading title={title} description={trash?"Khôi phục những tệp và thư mục đã xóa.":mode==="shared"?"Quản lý các liên kết bạn đã chia sẻ.":favorites?"Mở nhanh tệp và thư mục quan trọng.":"Sắp xếp, lưu trữ và chia sẻ ngay trong CloudBox."} action={writable?<div className="files-primary-actions"><Button aria-label="Thư mục mới" title="Thư mục mới" variant="outline" onClick={()=>open("new")} disabled={!!upload}><FolderPlus data-icon="inline-start" aria-hidden/>Thư mục mới</Button><Button aria-label="Tải tệp lên" onClick={()=>fileInput.current?.click()} disabled={!!upload}><Upload data-icon="inline-start" aria-hidden/>Tải lên</Button></div>:undefined}/>
     {demo&&<Dialog open={localSelection.length>0} onOpenChange={open=>{if(!open)setLocalSelection([])}}>
       <DialogContent>
