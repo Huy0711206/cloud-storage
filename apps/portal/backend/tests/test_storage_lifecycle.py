@@ -900,3 +900,75 @@ def test_partial_quota_and_expiry_warning(env, monkeypatch):
         policy.recover_or_expire(db,1,now)
         db.expire_all()
         assert db.get(FileNode,second) is None and db.get(FileNode,first)
+
+
+def test_quota_full_notifies_once_without_starting_grace(env, monkeypatch):
+    from app.features.storage import quota_policy as policy
+    from app.features.storage.native_models import QuotaWindow
+
+    _, factory = env
+    now = utcnow()
+    sent = []
+    monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", "enforce")
+    monkeypatch.setattr(policy, "send_mail", lambda *args: sent.append(args))
+    with factory() as db:
+        user = db.get(User, 2)
+        size = storage.quota_usage(db, user)["total"]
+        file = FileNode(owner_id=2, name="sample.txt", size=size - 1)
+        hold = UploadSession(owner_id=2, name="pending", size=1, expires_at=now + policy.DAY)
+        db.add_all([file, hold])
+        db.commit()
+
+        def check(day):
+            policy.manage_quota(db, user, now + day * policy.DAY)
+            db.commit()
+
+        check(0)
+        assert not sent  # The last byte is reserved, not stored.
+        hold.state = "aborted"
+        file.size = size
+        db.commit()
+        check(1)
+        check(41)
+        assert len(sent) == 1 and sent[0][0] == user.email
+        assert "5 GB" in sent[0][2] and "30 ngày" not in sent[0][2]
+        assert db.get(QuotaWindow, 2) is None and file.deleted_at is None
+        file.size -= 1
+        db.commit()
+        check(42)
+        file.size += 1
+        db.commit()
+        check(43)
+        assert len(sent) == 2
+        file.size += 1
+        db.commit()
+        check(44)
+        assert len(sent) == 3 and "30 ngày" in sent[-1][2]
+        assert db.get(QuotaWindow, 2).opened_at == now + 44 * policy.DAY
+        assert file.deleted_at is None
+
+
+def test_quota_full_retries_failed_mail_and_respects_off(env, monkeypatch):
+    from app.features.storage import quota_policy as policy
+
+    _, factory = env
+    attempts = []
+
+    def send(*args):
+        attempts.append(args)
+        if len(attempts) == 1:
+            raise policy.MailDeliveryError("offline")
+
+    monkeypatch.setattr(policy, "send_mail", send)
+    with factory() as db:
+        user = db.get(User, 2)
+        size = storage.quota_usage(db, user)["total"]
+        db.add(FileNode(owner_id=2, name="full", size=size))
+        db.commit()
+        monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", "off")
+        policy.run_quota_policy(db)
+        assert not attempts
+        monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", "notify")
+        for _ in range(3):
+            policy.run_quota_policy(db)
+        assert len(attempts) == 2

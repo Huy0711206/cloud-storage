@@ -3,7 +3,8 @@ from datetime import timedelta
 import logging
 import os
 
-from app.core.models import User, utcnow
+from app.core.models import BillingNotice, User, utcnow
+from app.shared.http import human_bytes, quota
 from app.shared.mailer import MailDeliveryError, send_mail
 from .access import team_node_ids
 from .native_models import FileNode, QuotaTrash, QuotaWindow
@@ -26,6 +27,19 @@ def manage_quota(db, user, now):
     usage = storage.quota_usage(db, user)
     window = db.get(QuotaWindow, user.id)
     excess = usage["used"] - usage["total"]
+    # Only completed bytes count. Keep the alert separate from the grace timer.
+    key = f"storage-full-{user.id}"
+    sent = db.get(BillingNotice, key)
+    if excess == 0 and usage["total"] > 0:
+        if not sent:
+            capacity = quota(usage["total"] // 1024**3)
+            text = (f"Bạn đã dùng hết {capacity} dung lượng CloudBox. "
+                    "Bạn vẫn có thể xem và tải xuống tệp. "
+                    "Hãy dọn tệp không cần thiết hoặc nâng cấp gói để tải thêm dữ liệu.")
+            if notify(user, text):
+                db.add(BillingNotice(event_key=key, user_id=user.id, message=text, sent_at=now))
+    elif sent:
+        db.delete(sent)
     if excess <= 0:
         if window:
             db.delete(window)
@@ -36,7 +50,8 @@ def manage_quota(db, user, now):
     age = (now - window.opened_at).days
     milestone = max(day for day in (0, 7, 15, 23, 29) if day <= age)
     if milestone > window.last_notice:
-        text = (f"Bạn đang vượt hạn mức {excess:,} byte. Hãy tải xuống, dọn tệp hoặc nâng cấp. "
+        text = (f'Bạn đã dùng {human_bytes(usage["used"])} trên hạn mức {human_bytes(usage["total"])}. '
+                f"Bạn đang vượt {human_bytes(excess)}. Hãy tải xuống, dọn tệp hoặc nâng cấp. "
                 f"Còn ít nhất {max(1, 30-age)} ngày trước khi chuyển tệp vào thùng rác. "
                 "Tệp được giữ thêm 30 ngày để khôi phục.")
         if notify(user, text):

@@ -40,6 +40,8 @@ CloudBox lấy giá từ DB. Gia hạn nối tiếp hạn cũ. Nâng gói ngay t
 
 `CLOUDBOX_QUOTA_POLICY` mặc định là `off`. Dùng `notify` để theo dõi, gửi email và khôi phục nếu đủ chỗ. Chỉ `enforce` mới tự chuyển hoặc xóa tệp. Cả hai chế độ hoạt động đều tính thời gian từ lần đầu ghi nhận vượt hạn mức. Trước khi đổi chế độ cần kiểm tra các mốc đã tích lũy, email, bản sao lưu và kết quả phục hồi thử.
 
+Khi người dùng vừa dùng hết 100% dung lượng, CloudBox gửi một email trong lần kiểm tra định kỳ, tối đa một lần cho mỗi đợt đầy kho được ghi nhận. Dung lượng giữ chỗ cho tệp đang tải lên không làm phát sinh cảnh báo này. Nếu gửi lỗi, hệ thống thử lại ở kỳ sau. Đầy đúng hạn mức không bắt đầu tính 30 ngày. Khi vượt hạn mức, các mốc gửi thư là ngày 0, 7, 15, 23 và 29 nếu vẫn còn vượt.
+
 Sau ít nhất 30 ngày vượt hạn mức và có thông báo cuối, hệ thống chọn các tệp cá nhân sửa lâu nhất trước, bỏ qua kho nhóm. Mỗi tệp được giữ thêm 30 ngày và có cảnh báo tối thiểu 7 ngày trước khi xóa. Nếu đủ chỗ, hệ thống khôi phục toàn bộ tệp còn hạn do hệ thống chuyển. Nếu thiếu chỗ, người dùng tự chọn trong thùng rác. Tệp tự xóa và các phiên bản vẫn tính dung lượng.
 
 Khi có lỗi, tắt chính sách trên mọi máy ứng dụng, dừng nhận thanh toán mới và đối chiếu đơn đang chờ trước khi đổi phiên bản. Giữ bốn bảng bổ sung `plan_changes`, `billing_notices`, `storage_quota_windows`, `storage_quota_trash`. Bản cũ không xử lý lịch trả trước hoặc tệp được giữ. Chỉ quay lui sau khi bảo toàn các nghĩa vụ đó và xác minh tương thích theo [quy trình AWS](../../infrastructure/aws/OPERATIONS.vi.md). Quay lui mã không khôi phục tệp đã xóa.
