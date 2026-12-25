@@ -184,6 +184,8 @@ class CapacityTest(unittest.TestCase):
         self.assertFalse(boot.eligible(self.state))
         self.m.STATE.unlink()
         self.state["LaunchTemplate"]["Version"] = "15"
+        self.assertTrue(boot.eligible(self.state))
+        self.state["LaunchTemplate"]["Version"] = "16"
         self.assertFalse(boot.eligible(self.state))
         item["HealthStatus"] = "Unhealthy"
         with self.assertRaisesRegex(RuntimeError, "standby"):
@@ -257,3 +259,159 @@ class CapacityTest(unittest.TestCase):
                 check=True,
                 timeout=90,
             )
+
+
+class AcademyStartTest(unittest.TestCase):
+    def setUp(self):
+        import datetime as dt
+
+        self.m = self.module("lab_start")
+        self.now = dt.datetime(2026, 12, 25, 11, 56, tzinfo=dt.timezone.utc)
+        targets = dict(zip(("a", "b", "c"), sorted(self.m.NAMES), strict=True))
+        self.cfg = dict(account="test", vpc="lab", group="asg", targets=targets)
+        self.ec, self.asg, self.trail = Mock(), Mock(), Mock()
+        self.rows = [
+            dict(
+                InstanceId=i,
+                VpcId="lab",
+                Tags=[dict(Key="Name", Value=name)],
+                State=dict(Name="stopped"),
+                StateReason=dict(Code="Client.UserInitiatedShutdown"),
+                StateTransitionReason="User initiated (2026-12-25 11:54:19 GMT)",
+            )
+            for i, name in targets.items()
+        ]
+        self.ec.describe_instances.return_value = {
+            "Reservations": [{"Instances": self.rows}]
+        }
+        template = dict(Version="15")
+        self.group = dict(
+            MinSize=1,
+            DesiredCapacity=1,
+            MaxSize=2,
+            SuspendedProcesses=[],
+            AutoScalingGroupARN="asg",
+            LaunchTemplate=template,
+            Instances=[
+                dict(
+                    InstanceId="app",
+                    LifecycleState="InService",
+                    LaunchTemplate=template,
+                )
+            ],
+        )
+        self.asg.describe_auto_scaling_groups.return_value = {
+            "AutoScalingGroups": [self.group]
+        }
+        self.end = dict(
+            eventSource="ec2.amazonaws.com",
+            awsRegion="us-east-1",
+            recipientAccountId="test",
+            userIdentity=dict(
+                sessionContext=dict(
+                    sessionIssuer=dict(arn="arn:aws:iam::test:role/vocareum")
+                )
+            ),
+            requestParameters=dict(
+                instancesSet=dict(
+                    items=[dict(instanceId=i) for i in [*targets, "app", "reserve"]]
+                )
+            ),
+            eventName="StopInstances",
+            eventTime="2026-12-25T11:54:19Z",
+        )
+        self.start = dict(
+            self.end,
+            eventName="StartInstances",
+            eventTime="2026-12-25T11:54:42Z",
+            errorCode="Client.IncorrectInstanceState",
+        )
+        self.history = [self.start, self.end]
+
+    @staticmethod
+    def module(name):
+        spec = importlib.util.spec_from_file_location(
+            name, Path(__file__).with_name(name + ".py")
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def run_guard(self, on_sleep=None, caller="app"):
+        with (
+            patch.object(self.m, "events", side_effect=lambda *_: list(self.history)),
+            patch.object(self.m.time, "sleep", side_effect=on_sleep) as wait,
+        ):
+            self.m.recover(
+                self.ec, self.asg, self.trail, self.cfg, caller, lambda: self.now
+            )
+        return wait.call_count
+
+    def test_only_three_hosts_after_two_confirmations(self):
+        self.assertEqual(self.run_guard(), 1)
+        self.ec.start_instances.assert_called_once_with(InstanceIds=["a", "b", "c"])
+
+    def test_end_only_expires_without_retry(self):
+        self.history = [self.end]
+        self.assertEqual(self.run_guard(), 13)
+        self.ec.start_instances.assert_not_called()
+
+    def test_new_stop_between_observations_cancels(self):
+        stop = dict(self.end, eventTime="2026-12-25T11:55:59Z")
+        self.run_guard(lambda _: self.history.append(stop))
+        self.ec.start_instances.assert_not_called()
+
+    def test_other_identity_error_partial_batch_or_old_event(self):
+        for change in [
+            dict(userIdentity={}),
+            dict(recipientAccountId="other"),
+            dict(errorCode=None),
+            dict(errorCode="UnauthorizedOperation"),
+            dict(requestParameters={}),
+            dict(eventTime=self.end["eventTime"]),
+            dict(awsRegion="us-west-1"),
+        ]:
+            self.history = [dict(self.start, **change), self.end]
+            self.run_guard()
+        self.history = [self.start, self.end]
+        self.now += self.m.dt.timedelta(minutes=15)
+        self.run_guard()
+        self.ec.start_instances.assert_not_called()
+
+    def test_groups_and_hosts_are_pinned(self):
+        self.run_guard(caller="reserve")
+        self.group["SuspendedProcesses"] = ["Launch"]
+        self.run_guard()
+        self.group["SuspendedProcesses"] = []
+        for change in [
+            dict(State=dict(Name="running")),
+            dict(VpcId="other"),
+            dict(Tags=[]),
+            dict(StateTransitionReason="User initiated (2026-12-25 11:55:19 GMT)"),
+            dict(
+                Tags=self.rows[0]["Tags"]
+                + [dict(Key="aws:autoscaling:groupName", Value="asg")]
+            ),
+        ]:
+            with patch.dict(self.rows[0], change):
+                self.run_guard()
+        self.ec.start_instances.assert_not_called()
+
+    def test_incomplete_trail_fails_closed(self):
+        self.trail.lookup_events.return_value = {"Events": [], "NextToken": "more"}
+        with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+            self.m.recover(
+                self.ec, self.asg, self.trail, self.cfg, "app", lambda: self.now
+            )
+        self.ec.start_instances.assert_not_called()
+
+    def test_template_preserves_bootstrap_and_fits_ec2(self):
+        inject = self.module("lab_start_template").inject
+        prefix = "#!/bin/bash\napt-get install python3-boto3\n"
+        suffix = "systemctl enable --now docker\n" + "#" * 8040
+        result = inject(prefix + suffix, self.cfg)
+        self.assertTrue(result.startswith(prefix) and result.endswith(suffix))
+        compile(result.split("<<'PYLAB'\n")[1].split("\nPYLAB")[0], "guard", "exec")
+        for bad in [result, suffix, prefix + suffix * 2, prefix + suffix + "x" * 3000]:
+            with self.assertRaises(ValueError):
+                inject(bad, self.cfg)
