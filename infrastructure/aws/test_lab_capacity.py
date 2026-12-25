@@ -186,6 +186,8 @@ class CapacityTest(unittest.TestCase):
         self.state["LaunchTemplate"]["Version"] = "15"
         self.assertTrue(boot.eligible(self.state))
         self.state["LaunchTemplate"]["Version"] = "16"
+        self.assertTrue(boot.eligible(self.state))
+        self.state["LaunchTemplate"]["Version"] = "17"
         self.assertFalse(boot.eligible(self.state))
         item["HealthStatus"] = "Unhealthy"
         with self.assertRaisesRegex(RuntimeError, "standby"):
@@ -415,3 +417,32 @@ class AcademyStartTest(unittest.TestCase):
         for bad in [result, suffix, prefix + suffix * 2, prefix + suffix + "x" * 3000]:
             with self.assertRaises(ValueError):
                 inject(bad, self.cfg)
+
+    def test_resource_cleanup_only_for_pinned_reserve(self):
+        self.cfg["standby"] = "reserve"
+        cleanup = dict(
+            self.end,
+            eventTime="2026-12-25T11:55:06Z",
+            requestParameters=dict(
+                instancesSet=dict(items=[dict(instanceId="reserve")])
+            ),
+            userIdentity=dict(
+                self.end["userIdentity"],
+                arn="arn:aws:sts::test:assumed-role/vocareum/resource",
+            ),
+        )
+        for change in [
+            dict(userIdentity=self.end["userIdentity"]),
+            dict(requestParameters=self.end["requestParameters"]),
+            dict(
+                requestParameters=dict(
+                    instancesSet=dict(items=[dict(instanceId="different")])
+                )
+            ),
+        ]:
+            self.history = [self.start, self.end, dict(cleanup, **change)]
+            self.run_guard()
+        self.ec.start_instances.assert_not_called()
+        self.history = [cleanup, self.start, self.end]
+        self.run_guard()
+        self.ec.start_instances.assert_called_once_with(InstanceIds=["a", "b", "c"])

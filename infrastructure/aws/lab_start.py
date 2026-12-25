@@ -22,7 +22,7 @@ def events(trail, now):
             yield json.loads(row["CloudTrailEvent"])
 
 
-def rejected_start(history, account, ids, now):
+def rejected_start(history, account, ids, now, standby=None):
     """Require the exact stop -> failed start. Ignore unrelated EC2 traffic."""
     relevant = []
     for e in history:
@@ -38,7 +38,15 @@ def rejected_start(history, account, ids, now):
             (e.get("requestParameters") or {}).get("instancesSet", {}).get("items", [])
         )
         batch = {item["instanceId"] for item in items}
-        if ids & batch or (lab and e["eventName"] == "StopInstances"):
+        # Academy can stop the reserved LT12 node separately after Start Lab.
+        # Preserve every stop touching a fixed host and every session-wide stop.
+        cleanup = (
+            standby
+            and batch == {standby}
+            and e["userIdentity"].get("arn")
+            == f"arn:aws:sts::{account}:assumed-role/vocareum/resource"
+        )
+        if ids & batch or (lab and e["eventName"] == "StopInstances" and not cleanup):
             when = dt.datetime.fromisoformat(e["eventTime"].replace("Z", "+00:00"))
             relevant.append((when, e, lab and ids <= batch))
     relevant.sort(key=lambda entry: entry[0], reverse=True)
@@ -116,7 +124,9 @@ def recover(
             print("Fixed hosts do not require recovery")
             return
         now = clock()
-        pair = rejected_start(events(trail, now), cfg["account"], ids, now)
+        pair = rejected_start(
+            events(trail, now), cfg["account"], ids, now, cfg.get("standby")
+        )
         if not pair or not serving(asg, cfg, caller):
             previous = None
             continue
