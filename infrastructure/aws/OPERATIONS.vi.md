@@ -147,3 +147,13 @@ Hoàn tác riêng bước thử lại trên Origin (giữ verify và resume):
     sudo mv /etc/systemd/system/cloudbox-boot-check.service.d/50-retry.conf /etc/systemd/system/cloudbox-boot-check.service.d/50-retry.conf.disabled
     sudo systemctl daemon-reload
     sudo systemctl start cloudbox-boot-check.service
+
+### 25/12/2026 — Phục hồi khi có máy Standby LT12
+
+Áp dụng mục này thay cho điều kiện nhóm rỗng chỉ dùng LT12 ở trên. Trên Origin, cài đồng thời `lab_capacity.py` và `boot_retry.py` từ cùng commit vào `/opt/cloudbox/monitor`. Kiểm tra bằng `sudo systemctl start cloudbox-boot-check.service` và `sudo journalctl -u cloudbox-boot-check -n 20`. Dịch vụ oneshot kết thúc với Result=success là bình thường.
+
+- Chỉ thử lại khi nhóm 1/1/2 dùng LT12, LT13 hoặc LT14, không có máy phục vụ hay đang khởi động, không có target nào và không bảo trì. Cho phép tối đa một máy Healthy ở Standby cùng mẫu LT12. Không đưa máy dự phòng vào phục vụ. Khi thay LT, rà lại danh sách phiên bản được phép.
+- Trong giây 20–1800 sau boot, lần Failed hoặc Cancelled gần nhất phải có Client.InternalError và đã qua 60 giây. Kiểm tra S3, tunnel, etcd, HA và độ trễ. Nếu bản sao quá 26 giờ, thử tạo bản sao bằng dịch vụ có sẵn tối đa một lần mỗi boot rồi kiểm tra lại. Nếu còn lỗi, xem journal của cloudbox-backup và cloudbox-metrics. Không bỏ qua kiểm tra.
+- Đọc lại cấu hình, danh sách máy, target và hoạt động ASG ngay trước khi yêu cầu lại desired=1. Giữ giới hạn hai lần mỗi boot, cách nhau tối thiểu 180 giây. Lệnh verify không yêu cầu cấp máy hay sao lưu. Lệnh end vẫn từ chối khi còn Standby.
+- Khi kiểm tra lỗi 503, đối chiếu HTTPCode_ELB_503_Count với HTTPCode_Target_5XX_Count và lịch sử cấp máy. Khi Lab tắt hoặc chưa có target sẵn sàng, dịch vụ vẫn có thể gián đoạn.
+- Để quay lui riêng hai script về mốc trước, lấy hai tệp từ 158fdd7 và giữ ngưỡng uptime 20 giây theo fast-boot.vi.md. Cách cũ sẽ không tự phục hồi với LT14 và Standby. Khi cần quay lui ứng dụng, dùng LT13 theo quy trình phát hành ở trên, giữ nguyên bốn bảng bổ sung và đối chiếu đơn cùng lịch kích hoạt trước khi mở lại thanh toán.

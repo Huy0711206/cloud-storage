@@ -30,6 +30,7 @@ class CapacityTest(unittest.TestCase):
             SuspendedProcesses=[],
         )
         module.group = lambda: self.state
+        self.real_checks = module.prerequisites
         module.prerequisites = Mock()
         module.wait_for_state = Mock()
 
@@ -122,3 +123,137 @@ class CapacityTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "capacity"):
                 m.transition("verify")
         m.update.assert_not_called()
+
+    def recovery(self):
+        m = self.m
+        spec = importlib.util.spec_from_file_location(
+            "boot_retry", Path(__file__).with_name("boot_retry.py")
+        )
+        boot = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"lab_capacity": m}):
+            spec.loader.exec_module(boot)
+        boot.MARK = m.STATE.with_name("mark")
+        template = dict(
+            LaunchTemplateName="cloudbox-launch-template",
+            LaunchTemplateId="lt-test",
+            Version="14",
+        )
+        standby = dict(
+            InstanceId="reserve",
+            LifecycleState="Standby",
+            HealthStatus="Healthy",
+            LaunchTemplate=dict(template, Version="12"),
+        )
+        self.state.update(
+            LaunchTemplate=template, TargetGroupARNs=["tg"], Instances=[standby]
+        )
+        api = m.client.return_value
+        api.describe_target_health.return_value = {"TargetHealthDescriptions": []}
+        last = dict(
+            StatusCode="Cancelled",
+            StatusMessage="Client.InternalError",
+            StartTime=Mock(),
+            ActivityId="cancelled",
+        )
+        last["StartTime"].timestamp.return_value = 0
+        api.describe_scaling_activities.return_value = {"Activities": [last]}
+        return boot, api
+
+    def test_retry_with_only_standby_is_bounded(self):
+        boot, api = self.recovery()
+        with patch.object(Path, "read_text", return_value="30 42"):
+            boot.retry()
+            boot.retry()
+        api.set_desired_capacity.assert_called_once_with(
+            AutoScalingGroupName="cloudbox-asg", DesiredCapacity=1, HonorCooldown=False
+        )
+        self.m.prerequisites.assert_called_once_with(refresh_stale=True)
+
+    def test_no_retry_during_launch_drift_or_maintenance(self):
+        boot, api = self.recovery()
+        item = self.state["Instances"][0]
+        for state in ("Pending", "InService", "Terminating", "EnteringStandby"):
+            self.assertFalse(
+                boot.eligible(
+                    dict(self.state, Instances=[item, dict(item, LifecycleState=state)])
+                )
+            )
+        self.assertFalse(boot.eligible(dict(self.state, SuspendedProcesses=["Launch"])))
+        self.assertFalse(boot.eligible(dict(self.state, DesiredCapacity=2)))
+        self.m.STATE.touch()
+        self.assertFalse(boot.eligible(self.state))
+        self.m.STATE.unlink()
+        self.state["LaunchTemplate"]["Version"] = "15"
+        self.assertFalse(boot.eligible(self.state))
+        item["HealthStatus"] = "Unhealthy"
+        with self.assertRaisesRegex(RuntimeError, "standby"):
+            boot.retry()
+        api.set_desired_capacity.assert_not_called()
+
+    def test_retry_rechecks_alb_after_prerequisites(self):
+        boot, api = self.recovery()
+        api.describe_target_health.side_effect = [
+            {"TargetHealthDescriptions": []},
+            {"TargetHealthDescriptions": [{}]},
+        ]
+        with patch.object(Path, "read_text", return_value="40 42"):
+            boot.retry()
+        api.set_desired_capacity.assert_not_called()
+
+    def test_standby_is_never_counted_as_serving(self):
+        _, api = self.recovery()
+        with self.assertRaisesRegex(RuntimeError, "capacity"):
+            self.m.verify_live(self.state)
+        self.state["Instances"].append(
+            dict(
+                InstanceId="live",
+                LifecycleState="InService",
+                HealthStatus="Healthy",
+                LaunchTemplate=self.state["LaunchTemplate"],
+            )
+        )
+        rows = [dict(Target={"Id": "live"}, TargetHealth={"State": "healthy"})]
+        api.describe_target_health.return_value = {"TargetHealthDescriptions": rows}
+        with patch.object(self.m.subprocess, "check_output", return_value="200"):
+            self.m.verify_live(self.state)
+            rows.append(
+                dict(Target={"Id": "reserve"}, TargetHealth={"State": "draining"})
+            )
+            with self.assertRaisesRegex(RuntimeError, "ALB"):
+                self.m.verify_live(self.state)
+
+    def test_boot_refresh_checks_ha_and_revalidates_backup(self):
+        containers = "cloud-storage-tunnel-1\ncb-etcd"
+        stale = str(dict(HADegraded=0, ReplicationLag=0, BackupHours=33))
+        bad = str(dict(HADegraded=1, ReplicationLag=0, BackupHours=33))
+        fresh = str(dict(HADegraded=0, ReplicationLag=0, BackupHours=1))
+        with (
+            patch.object(
+                self.m.subprocess,
+                "check_output",
+                side_effect=[
+                    containers,
+                    bad,
+                    containers,
+                    stale,
+                    containers,
+                    stale,
+                    containers,
+                    fresh,
+                ],
+            ),
+            patch.object(self.m.subprocess, "run") as run,
+            patch.object(Path, "touch") as mark,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Patroni"):
+                self.real_checks(refresh_stale=True)
+            with self.assertRaisesRegex(RuntimeError, "backup"):
+                self.real_checks()
+            mark.assert_not_called()
+            self.real_checks(refresh_stale=True)
+            mark.assert_called_once_with(exist_ok=False)
+            run.assert_any_call(
+                ["systemctl", "start", "cloudbox-backup.service"],
+                check=True,
+                timeout=90,
+            )

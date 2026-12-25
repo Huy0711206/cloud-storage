@@ -38,7 +38,7 @@ def update(values):
     )
 
 
-def prerequisites():
+def prerequisites(*, refresh_stale=False):
     client("s3").head_bucket(Bucket=BUCKET)
     running = subprocess.check_output(
         ["docker", "ps", "--format", "{{.Names}}"], text=True
@@ -66,21 +66,41 @@ def prerequisites():
     metrics = ast.literal_eval(
         [line for line in lines.splitlines() if line.startswith("{")][-1]
     )
-    if (
-        metrics["HADegraded"]
-        or metrics["ReplicationLag"] > 60
-        or metrics["BackupHours"] > 26
-    ):
-        raise RuntimeError(
-            "Check Patroni, replication and backup before restoring capacity"
+    if metrics["HADegraded"] or not 0 <= metrics["ReplicationLag"] <= 60:
+        raise RuntimeError("Check Patroni and replication before restoring capacity")
+    if refresh_stale and metrics["BackupHours"] > 26:
+        # Only a boot recovery may request one extra daily backup per boot.
+        Path("/run/cloudbox-recovery-backup").touch(exist_ok=False)
+        subprocess.run(
+            ["systemctl", "start", "cloudbox-backup.service"], check=True, timeout=90
         )
+        return prerequisites()
+    if not 0 <= metrics["BackupHours"] <= 26:
+        raise RuntimeError("Check backup before restoring capacity")
+
+
+def serving_instances(info):
+    """Exclude only the known standby configuration, never a pending launch."""
+    standby = [i for i in info["Instances"] if i["LifecycleState"] == "Standby"]
+    if not standby:
+        return info["Instances"]
+    template = info["LaunchTemplate"]
+    if (
+        len(standby) != 1
+        or standby[0]["HealthStatus"] != "Healthy"
+        or template.get("LaunchTemplateName") != "cloudbox-launch-template"
+        or not template.get("LaunchTemplateId")
+        or standby[0]["LaunchTemplate"] != dict(template, Version="12")
+    ):
+        raise RuntimeError("Unexpected standby configuration")
+    return [i for i in info["Instances"] if i["LifecycleState"] != "Standby"]
 
 
 def verify_live(info):
     if STATE.exists() or info["SuspendedProcesses"]:
         raise RuntimeError("Maintenance or suspended processes")
     minimum, desired, maximum = sizes(info)
-    items = info["Instances"]
+    items = serving_instances(info)
     version = info["LaunchTemplate"]["Version"]
     if (minimum, maximum) != (1, 2) or desired not in (1, 2) or len(items) != desired:
         raise RuntimeError("ASG capacity not ready")
@@ -93,6 +113,11 @@ def verify_live(info):
         raise RuntimeError("Unexpected launch template or unhealthy instance")
     (tg,) = info["TargetGroupARNs"]
     targets = client("elbv2").describe_target_health(TargetGroupArn=tg)
+    if any(
+        row["TargetHealth"]["State"] != "healthy"
+        for row in targets["TargetHealthDescriptions"]
+    ):
+        raise RuntimeError("Unexpected non-healthy ALB target")
     healthy = {
         row["Target"]["Id"]
         for row in targets["TargetHealthDescriptions"]
