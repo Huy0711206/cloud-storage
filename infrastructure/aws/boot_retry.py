@@ -13,7 +13,7 @@ def eligible(g):
         and not lab.serving_instances(g)
         and not g["SuspendedProcesses"]
         and not lab.STATE.exists()
-        and g["LaunchTemplate"]["Version"] in {"12", "13", "14", "15", "16"}
+        and g["LaunchTemplate"]["Version"] in {"12", "13", "14", "15", "16", "17"}
         and len(g["TargetGroupARNs"]) == 1
     )
 

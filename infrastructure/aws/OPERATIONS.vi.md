@@ -171,3 +171,13 @@ Nếu Lab báo Ready nhưng web vẫn “Đang kết nối”, trước hết xe
 ### LT16 — Phân biệt lệnh dừng máy dự phòng
 
 Dùng LT16 thay LT15 cho lần cấp máy mới. Sau Start Lab thất bại, phiên vocareum/resource có thể gửi StopInstances chỉ cho máy dự phòng LT12. LT15 dừng phục hồi trong trường hợp này. Với LT16 thêm trường standby vào cấu hình, lấy đúng ID của máy Healthy ở Standby LT12 trong nhóm hiện tại. Chỉ bỏ qua sự kiện của đúng phiên tài nguyên này khi đích duy nhất là máy dự phòng đã ghim. Lệnh dừng từ phiên Lab, máy khác, cả nhóm hoặc một trong ba máy cố định vẫn chặn phục hồi. Khi thay máy dự phòng, đối chiếu lại ID trước khi dựng mẫu. Kiểm tra và quay lui về LT14 như trên.
+
+### LT17 — Kiểm tra trước khi cài Docker
+
+Mẫu này chỉ dùng cho gói 158fdd7 trên nền LT14 và danh sách máy của LT16. Khi AMI đã có boto3, dịch vụ kiểm tra chạy ngay trước apt. Cùng lúc đó máy tải gói từ S3, kiểm tra SHA-256 và chuẩn bị cấu hình trong thư mục riêng. Máy phải đợi cả hai việc thành công mới được nạp image. Nếu thiếu boto3, máy vẫn cài các gói như cũ rồi mới chạy hai bước này.
+
+Khi máy đang dừng hoặc nhóm còn chuyển trạng thái, thử lại sau 5 giây trong 30 giây đầu. Các lần này không tính là xác nhận. Giới hạn chờ cộng dồn 390 giây, tối đa 14 cặp truy vấn CloudTrail và vẫn cần hai xác nhận giống nhau cách nhau 30 giây. Thay đổi sau lần xác nhận đầu sẽ hủy phục hồi. End Lab đơn lẻ không đủ điều kiện.
+
+Trên Origin, đặt fast_boot.py, lab_start.py, lab_start_template.py và boot_retry.py cùng thư mục ngoài monitor, kiểm tra hash theo commit. Dùng sudo python3 -B fast_boot.py check để dựng thử. Chỉ khi đúng phiên bản, HA, backup, target và trang công khai đều tốt mới chạy create. So sánh toàn bộ LT17 trước khi cài boot_retry.py vào /opt/cloudbox/monitor và chạy activate. Không thay dung lượng hoặc ép thay máy. Máy LT16 đang chạy vẫn giữ nguyên đến lần thay tự nhiên. Sau lần khởi động, dùng lab_capacity.py verify và kiểm tra journal của cloudbox-lab-start.
+
+Để quay lui, dùng cùng bộ script và lệnh rollback khi nhóm và phiên bản mặc định cùng là 17. Xác minh cả hai đã về 16, khôi phục boot_retry.py từ 30c64c1 rồi đối chiếu lại sau lần thay máy tự nhiên. Nếu AWS chỉ hoàn thành một phần, đối chiếu độc lập phiên bản của ASG và mặc định trước khi trả từng giá trị về 16. Giữ LT14, LT16 và máy Standby LT12.

@@ -188,6 +188,8 @@ class CapacityTest(unittest.TestCase):
         self.state["LaunchTemplate"]["Version"] = "16"
         self.assertTrue(boot.eligible(self.state))
         self.state["LaunchTemplate"]["Version"] = "17"
+        self.assertTrue(boot.eligible(self.state))
+        self.state["LaunchTemplate"]["Version"] = "18"
         self.assertFalse(boot.eligible(self.state))
         item["HealthStatus"] = "Unhealthy"
         with self.assertRaisesRegex(RuntimeError, "standby"):
@@ -350,8 +352,50 @@ class AcademyStartTest(unittest.TestCase):
         return wait.call_count
 
     def test_only_three_hosts_after_two_confirmations(self):
-        self.assertEqual(self.run_guard(), 1)
+        sleeps = []
+        self.assertEqual(self.run_guard(sleeps.append), 1)
+        self.assertEqual(sleeps, [30])
         self.ec.start_instances.assert_called_once_with(InstanceIds=["a", "b", "c"])
+
+    def test_wait_for_shutdown_and_old_node_without_spending_confirmations(self):
+        self.rows[0]["State"]["Name"] = "stopping"
+        self.rows[0].pop("StateReason")
+        self.group["Instances"].append(dict(LifecycleState="Terminating"))
+        sleeps = []
+
+        def advance(seconds):
+            sleeps.append(seconds)
+            self.ec.start_instances.assert_not_called()
+            if len(sleeps) == 1:
+                self.rows[0].update(
+                    State=dict(Name="stopped"),
+                    StateReason=dict(Code="Client.UserInitiatedShutdown"),
+                )
+            if len(sleeps) == 2:
+                self.group["Instances"].pop()
+
+        self.run_guard(advance)
+        self.assertEqual(sleeps, [5, 5, 30])
+        self.ec.start_instances.assert_called_once_with(InstanceIds=["a", "b", "c"])
+
+    def test_preflight_is_bounded_and_cannot_confirm(self):
+        for change in ("stopping", "pending", "running"):
+            self.rows[0]["State"]["Name"] = change
+            sleeps = []
+            self.run_guard(sleeps.append)
+            self.assertLessEqual(sum(sleeps), 390)
+            if change == "stopping":
+                self.assertGreater(len(sleeps), 0)
+            else:
+                self.assertFalse(sleeps)
+        self.ec.start_instances.assert_not_called()
+
+    def test_cancel_if_asg_changes_during_confirmation(self):
+        def change(_):
+            self.group["Instances"].append(dict(LifecycleState="Pending"))
+
+        self.assertEqual(self.run_guard(change), 1)
+        self.ec.start_instances.assert_not_called()
 
     def test_end_only_expires_without_retry(self):
         self.history = [self.end]
@@ -409,14 +453,34 @@ class AcademyStartTest(unittest.TestCase):
 
     def test_template_preserves_bootstrap_and_fits_ec2(self):
         inject = self.module("lab_start_template").inject
-        prefix = "#!/bin/bash\napt-get install python3-boto3\n"
+        header = "#!/bin/bash\nset -eu\n"
+        prefix = header + "apt-get update\napt-get install python3-boto3\n"
         suffix = "systemctl enable --now docker\n" + "#" * 8040
         result = inject(prefix + suffix, self.cfg)
-        self.assertTrue(result.startswith(prefix) and result.endswith(suffix))
+        self.assertTrue(result.startswith(header) and result.endswith(suffix))
+        self.assertLess(result.index("import boto3'"), result.index("apt-get update"))
+        self.assertLess(
+            result.index("apt-get install"), result.index('if [ "$early" = 0 ]')
+        )
+        self.assertEqual(result.count("apt-get update"), 1)
+        self.assertIn("DynamicUser=yes", result)
+        self.assertIn("NoNewPrivileges=yes", result)
         compile(result.split("<<'PYLAB'\n")[1].split("\nPYLAB")[0], "guard", "exec")
         for bad in [result, suffix, prefix + suffix * 2, prefix + suffix + "x" * 3000]:
             with self.assertRaises(ValueError):
                 inject(bad, self.cfg)
+
+    def test_download_is_joined_before_docker_load(self):
+        m = self.module("lab_start_template")
+        source = Path(__file__).with_name("cloudbox-user-data-v3.sh").read_text()
+        script = m.parallel_init(source)
+        self.assertEqual(script.count("python3 - <<'INIT'"), 1)
+        self.assertLess(script.index("stage &"), script.index("apt-get "))
+        self.assertLess(script.index('wait "$job"'), script.index("docker load"))
+        self.assertIn("else stage", script)
+        for bad in (source.replace("umask 077", "umask 022"), source * 2):
+            with self.assertRaises(ValueError):
+                m.parallel_init(bad)
 
     def test_resource_cleanup_only_for_pinned_reserve(self):
         self.cfg["standby"] = "reserve"
@@ -446,3 +510,41 @@ class AcademyStartTest(unittest.TestCase):
         self.history = [cleanup, self.start, self.end]
         self.run_guard()
         self.ec.start_instances.assert_called_once_with(InstanceIds=["a", "b", "c"])
+
+    def test_release_requires_identical_lt_data_and_pinned_sources(self):
+        m = self.module("fast_boot")
+        from base64 import b64encode
+        from hashlib import sha256
+
+        def version(text):
+            return {"UserData": b64encode(text.encode()).decode(), "ImageId": "ami"}
+
+        def digest(text):
+            return sha256(text.encode()).hexdigest()
+
+        a, b = version("first"), version("second")
+        with self.assertRaises(ValueError):
+            m.sources(a, b)
+        with patch.object(m, "PINS", (digest("first"), digest("second"))):
+            self.assertEqual(m.sources(a, b), ("first", "second"))
+            with self.assertRaises(ValueError):
+                m.sources(a, dict(b, ImageId="changed"))
+            with self.assertRaises(ValueError):
+                m.sources(b, a)
+
+    def test_activation_never_requests_scaling_and_reverts_on_error(self):
+        m = self.module("fast_boot")
+        api, ec = Mock(), Mock()
+        ec.modify_launch_template.side_effect = RuntimeError()
+        with self.assertRaises(RuntimeError):
+            m.pin(api, ec, "16", "17")
+        self.assertEqual(
+            [c.kwargs for c in api.update_auto_scaling_group.call_args_list],
+            [
+                {
+                    "AutoScalingGroupName": "cloudbox-asg",
+                    "LaunchTemplate": {"LaunchTemplateName": m.NAME, "Version": v},
+                }
+                for v in ("17", "16")
+            ],
+        )

@@ -76,21 +76,24 @@ def stopped_at(ec, cfg):
     if {i["InstanceId"] for i in instances} != targets.keys():
         return
     times = []
-    for item in instances:
+    for item in sorted(instances, key=lambda i: i["InstanceId"]):
         tags = {t["Key"]: t["Value"] for t in item["Tags"]}
         if (
             item["VpcId"] != cfg["vpc"]
-            or item["State"]["Name"] != "stopped"
             or tags.get("Name") != targets[item["InstanceId"]]
             or "aws:autoscaling:groupName" in tags
-            or item.get("StateReason", {}).get("Code") != "Client.UserInitiatedShutdown"
+            or item["State"]["Name"] not in ("stopping", "stopped")
         ):
+            return
+        if item["State"]["Name"] == "stopping":
+            continue
+        if item.get("StateReason", {}).get("Code") != "Client.UserInitiatedShutdown":
             return
         when = dt.datetime.strptime(
             item["StateTransitionReason"], "User initiated (%Y-%m-%d %H:%M:%S GMT)"
         )
         times.append(when.replace(tzinfo=dt.timezone.utc))
-    return times
+    return times if len(times) == 3 else []
 
 
 def serving(asg, cfg, caller):
@@ -116,30 +119,43 @@ def recover(
 ):
     ids = set(cfg["targets"])
     previous = None
-    for attempt in range(14):
-        if attempt:
-            time.sleep(30)
+    delay = waited = checks = 0
+    while waited + delay <= 390 and checks < 14:
+        if delay:
+            time.sleep(delay)
+            waited += delay
         times = stopped_at(ec, cfg)
-        if not times:
+        if times is None:
             print("Fixed hosts do not require recovery")
             return
+        if not times or not serving(asg, cfg, caller):
+            if previous:
+                return
+            delay = 5 if waited < 30 else 30
+            continue
+        checks += 1
+        delay = 30
         now = clock()
         pair = rejected_start(
             events(trail, now), cfg["account"], ids, now, cfg.get("standby")
         )
-        if not pair or not serving(asg, cfg, caller):
-            previous = None
+        if previous and previous != (pair, times):
+            return
+        if not pair:
             continue
         stop, start = pair
         if any(
             abs((stamp - stop).total_seconds()) > 3 or stamp >= start for stamp in times
         ):
             return
-        if pair == previous and stopped_at(ec, cfg) == times:
+        if previous:
+            if stopped_at(ec, cfg) != times:
+                return
             ec.start_instances(InstanceIds=sorted(ids))
             print("Retried rejected Academy start for three fixed CloudBox hosts")
             return
-        previous = pair
+        previous = pair, times
+        print("Confirming rejected start in 30 seconds", flush=True)
     print("No confirmed Academy start to retry")
 
 
