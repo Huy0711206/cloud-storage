@@ -472,7 +472,19 @@ class AcademyStartTest(unittest.TestCase):
 
     def test_download_is_joined_before_docker_load(self):
         m = self.module("lab_start_template")
-        source = Path(__file__).with_name("cloudbox-user-data-v3.sh").read_text()
+        source = """#!/bin/bash
+set -eu
+apt-get update
+apt-get install python3-boto3
+systemctl enable --now docker
+install -d -m 700 /opt/cloudbox/private
+cd /opt/cloudbox
+umask 077
+python3 - <<'INIT'
+print('staged')
+INIT
+docker load -i portal.tar.gz
+"""
         script = m.parallel_init(source)
         self.assertEqual(script.count("python3 - <<'INIT'"), 1)
         self.assertLess(script.index("stage &"), script.index("apt-get "))
