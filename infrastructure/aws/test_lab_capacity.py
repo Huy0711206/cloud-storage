@@ -637,3 +637,75 @@ docker load -i portal.tar.gz
                 with m.temporary_route():
                     raise RuntimeError()
             self.assertEqual(calls, [True, False, "drain"])
+
+    def test_standby_waits_for_two_consecutive_successes(self):
+        m = self.module("standby_tunnel")
+        log = []
+        probes = iter([False, True, False, True, True])
+
+        def ready():
+            value = next(probes)
+            log.append(value)
+            return value
+
+        with (
+            patch.object(m, "ready", side_effect=ready),
+            patch.object(m.time, "sleep", side_effect=lambda n: log.append(n)),
+            patch.object(m, "verify", return_value=False),
+            patch.object(m, "call", side_effect=lambda *args: log.append(args)),
+        ):
+            m.connect()
+        self.assertEqual(
+            log,
+            [False, 5, True, 5, False, 5, True, 5, True, ("docker", "start", m.TUNNEL)],
+        )
+
+    def test_install_does_not_interrupt_running_tunnel(self):
+        m = self.module("standby_tunnel")
+        with (
+            patch.object(m, "verify", return_value=True),
+            patch.object(m, "call") as call,
+            patch.object(m, "ready") as probe,
+        ):
+            m.connect()
+            call.assert_not_called()
+            probe.assert_not_called()
+
+    def test_restore_only_pinned_container_and_previous_policy(self):
+        m = self.module("standby_tunnel")
+        with (
+            patch.object(m, "verify", side_effect=[False, False, True]),
+            patch.object(m, "call") as call,
+        ):
+            m.restore()
+        self.assertEqual(
+            [c.args for c in call.call_args_list],
+            [
+                ("systemctl", "disable", "--now", m.UNIT),
+                ("docker", "update", "--restart=unless-stopped", m.TUNNEL),
+                ("docker", "start", m.TUNNEL),
+            ],
+        )
+        with (
+            patch.object(m, "verify", side_effect=ValueError),
+            patch.object(m, "call") as call,
+        ):
+            with self.assertRaises(ValueError):
+                m.restore()
+            call.assert_not_called()
+
+    def test_standby_rejects_redirect_or_unknown_response(self):
+        m = self.module("standby_tunnel")
+        for headers, good in (
+            (b"  HTTP/1.1 200 OK\n  X-CloudBox-Route: alb-secondary\n", True),
+            (b"HTTP/1.1 503 Service Unavailable", False),
+            (
+                b"HTTP/1.1 302 Found\nHTTP/1.1 200 OK\nX-CloudBox-Route: alb-secondary",
+                False,
+            ),
+            (b"HTTP/1.1 200 OK", False),
+        ):
+            with patch.object(
+                m.subprocess, "run", return_value=Mock(returncode=0, stderr=headers)
+            ):
+                self.assertEqual(m.ready(), good)

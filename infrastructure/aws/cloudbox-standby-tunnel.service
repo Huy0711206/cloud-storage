@@ -1,0 +1,20 @@
+[Unit]
+Description=Gate the existing standby connector on ALB readiness
+After=docker.service network-online.target
+PartOf=docker.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B /opt/cloudbox/standby-gate/standby_tunnel.py watch
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+Environment=DOCKER_CONFIG=/run/cloudbox-standby-docker
+RuntimeDirectory=cloudbox-standby-docker
+
+[Install]
+WantedBy=multi-user.target
