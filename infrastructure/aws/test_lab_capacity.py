@@ -560,3 +560,80 @@ docker load -i portal.tar.gz
                 for v in ("17", "16")
             ],
         )
+
+    def test_origin_only_opens_for_verified_release_and_capacity(self):
+        m = self.module("origin_boot")
+        info = dict(
+            LaunchTemplate={"Version": "17"},
+            SuspendedProcesses=[],
+            TargetGroupARNs=["tg"],
+            MinSize=1,
+            DesiredCapacity=1,
+            MaxSize=2,
+        )
+        self.assertTrue(m.allowed(info, False, 1200, 40))
+        for bad in (
+            dict(LaunchTemplate={"Version": "18"}),
+            dict(SuspendedProcesses=["Launch"]),
+            dict(DesiredCapacity=0),
+            dict(TargetGroupARNs=[]),
+        ):
+            self.assertFalse(m.allowed(dict(info, **bad), False, 1200, 40))
+        self.assertFalse(m.allowed(info, True, 1200, 40))
+        self.assertFalse(m.allowed(info, False, 620, 40))
+        self.assertFalse(m.allowed(info, False, 1200, 600))
+
+    def test_target_must_be_healthy_and_match_exactly(self):
+        m = self.module("origin_boot")
+        lt = {"Version": "17"}
+        rows = [
+            dict(
+                LaunchTemplate=lt,
+                InstanceId="x",
+                LifecycleState="InService",
+                HealthStatus="Healthy",
+            )
+        ]
+        target = dict(Target={"Id": "x"}, TargetHealth={"State": "healthy"})
+        self.assertTrue(m.matches(rows, lt, [target]))
+        for bad in (
+            [],
+            [dict(target, Target={"Id": "y"})],
+            [target, target],
+            [dict(target, TargetHealth={"State": "draining"})],
+        ):
+            self.assertFalse(m.matches(rows, lt, bad))
+        self.assertFalse(m.matches(rows, {"Version": "16"}, [target]))
+        self.assertFalse(
+            m.matches([dict(rows[0], LifecycleState="Pending")], lt, [target])
+        )
+
+    def test_nginx_boot_route_is_volatile_and_default_stays_alb(self):
+        m = self.module("origin_boot")
+        text = (
+            Path(__file__)
+            .with_name("templates")
+            .joinpath("alb-nginx.conf.in")
+            .read_text()
+        )
+        modified = m.render(text)
+        self.assertIn("include /dev/shm/cloudbox-boot-*.conf;", modified)
+        self.assertNotIn("18081", modified)
+        self.assertLess(modified.index("set $route alb"), modified.index("include"))
+        self.assertIn("proxy_request_buffering off", modified)
+        self.assertIn("X-CloudBox-Route $route always", modified)
+        for bad in (modified, text * 2, text.replace("127.0.0.1", "0.0.0.0")):
+            with self.assertRaises(ValueError):
+                m.render(bad)
+
+    def test_boot_failure_restores_route_before_draining(self):
+        m = self.module("origin_boot")
+        calls = []
+        with (
+            patch.object(m, "switch", side_effect=lambda enable: calls.append(enable)),
+            patch.object(m, "drain", side_effect=lambda: calls.append("drain")),
+        ):
+            with self.assertRaises(RuntimeError):
+                with m.temporary_route():
+                    raise RuntimeError()
+            self.assertEqual(calls, [True, False, "drain"])
