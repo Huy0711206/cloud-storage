@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 class CapacityTest(unittest.TestCase):
@@ -582,6 +582,91 @@ docker load -i portal.tar.gz
         self.assertFalse(m.allowed(info, True, 1200, 40))
         self.assertFalse(m.allowed(info, False, 620, 40))
         self.assertFalse(m.allowed(info, False, 1200, 600))
+
+    def test_origin_waits_for_peer_then_backup_without_requesting_another(self):
+        m = self.module("origin_boot")
+        lab = Mock()
+        lab.prerequisites.side_effect = [
+            RuntimeError("Check Patroni and replication before restoring capacity"),
+            RuntimeError("Check backup before restoring capacity"),
+            None,
+        ]
+        with patch.object(m.time, "sleep") as sleep:
+            m.wait_prerequisites(lab, check_only=False)
+        self.assertEqual(sleep.call_args_list, [call(5), call(5)])
+        self.assertEqual(lab.prerequisites.call_args_list, [call()] * 3)
+
+    def test_origin_rechecks_alb_after_backup_and_drains_without_switching(self):
+        m = self.module("origin_boot")
+        lab = Mock()
+        lab.prerequisites.side_effect = [
+            RuntimeError("Check Patroni and replication before restoring capacity"),
+            RuntimeError("Check backup before restoring capacity"),
+            None,
+        ]
+        cfg = Mock()
+        cfg.read_bytes.return_value = b"config"
+        route, drain = Mock(), Mock()
+        with (
+            patch.dict(sys.modules, {"lab_capacity": lab}),
+            patch.object(m, "target", side_effect=[False, True]),
+            patch.multiple(
+                m,
+                config=Mock(return_value=("alb", b"config")),
+                CONFIG=cfg,
+                bridge=Mock(return_value="config"),
+                enough=Mock(return_value=True),
+                release=Mock(),
+                start=Mock(),
+                present=Mock(side_effect=[False, True]),
+                wait_portal=Mock(),
+                probe=Mock(return_value=True),
+                WORKERS=Mock(exists=Mock(return_value=False)),
+                temporary_route=route,
+                drain=drain,
+            ),
+            patch.object(m.time, "sleep"),
+        ):
+            m.boot(check_only=False)
+            self.assertEqual(m.target.call_count, 2)
+        self.assertEqual(lab.prerequisites.call_args_list, [call()] * 3)
+        route.assert_not_called()
+        drain.assert_called_once_with()
+
+    def test_origin_never_accepts_a_persistently_stale_backup_or_lag(self):
+        m = self.module("origin_boot")
+        for message in (
+            "Check backup before restoring capacity",
+            "Check Patroni and replication before restoring capacity",
+        ):
+            with self.subTest(message=message), patch.object(m.time, "sleep") as sleep:
+                lab = Mock()
+                lab.prerequisites.side_effect = RuntimeError(message)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    m.wait_prerequisites(lab, check_only=False)
+                self.assertEqual(sleep.call_args_list, [call(5)] * 3)
+                self.assertEqual(lab.prerequisites.call_args_list, [call()] * 4)
+
+    def test_origin_check_and_unrelated_failures_do_not_retry(self):
+        m = self.module("origin_boot")
+        for check_only, failure in (
+            (True, RuntimeError("Check backup before restoring capacity")),
+            (
+                True,
+                RuntimeError("Check Patroni and replication before restoring capacity"),
+            ),
+            (False, RuntimeError("Origin tunnel or etcd unavailable")),
+            (False, RuntimeError("Patroni configuration error")),
+            (False, OSError("metrics unavailable")),
+        ):
+            with self.subTest(error=failure), patch.object(m.time, "sleep") as sleep:
+                lab = Mock()
+                lab.prerequisites.side_effect = failure
+                with self.assertRaises(type(failure)) as exc:
+                    m.wait_prerequisites(lab, check_only=check_only)
+                self.assertIs(exc.exception, failure)
+                lab.prerequisites.assert_called_once_with()
+                sleep.assert_not_called()
 
     def test_target_must_be_healthy_and_match_exactly(self):
         m = self.module("origin_boot")

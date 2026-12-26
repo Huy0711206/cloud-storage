@@ -414,6 +414,23 @@ def wait_portal():
     raise RuntimeError("Portal unavailable")
 
 
+def wait_prerequisites(lab, *, check_only):
+    """Only boot-check may refresh a stale backup. Wait for it and the sync peer."""
+    pending = {
+        "Check Patroni and replication before restoring capacity",
+        "Check backup before restoring capacity",
+    }
+    for attempt in range(4):
+        try:
+            lab.prerequisites()
+            return
+        except RuntimeError as error:
+            if check_only or attempt == 3 or str(error) not in pending:
+                raise
+            print("Origin waiting:", str(error), flush=True)
+            time.sleep(5)
+
+
 def boot(check_only):
     import lab_capacity as lab
 
@@ -434,19 +451,13 @@ def boot(check_only):
         start(original)
         wait_portal()
         require(probe(LOCAL, path="/login"))
-        # A freshly elected primary may be writable before the synchronous peer joins.
-        try:
-            lab.prerequisites()
-        except RuntimeError as error:
-            if check_only or "Patroni" not in str(error):
-                raise
-            time.sleep(5)
-            lab.prerequisites()
+        wait_prerequisites(lab, check_only=check_only)
         if check_only:
             print("Loopback, TLS, migration, S3 and HA checks passed")
             return
         if not enough(lab.group(), lab) or target(lab, alb):
             return
+        require(probe(LOCAL) and probe(LOCAL, path="/login"))
         staged = False
         with temporary_route():
             require(probe(PROXY, "origin-boot"))
