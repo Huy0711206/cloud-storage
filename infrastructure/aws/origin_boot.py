@@ -22,12 +22,14 @@ ROOT = Path("/opt/cloudbox")
 CONFIG = ROOT / "alb-nginx.conf"
 ORIGINAL = "5ea6e37598c0f5d40f92f627897fd3a0c39c4e178f9b0662b0bc924340a79e97"
 LT17 = "e2165874317f8356f7c8409201fed020d91c5814eefc8b7e223bf2d5ed76ad5c"
-IMAGE = "cloudbox-origin:158fdd7"
-IMAGE_ID = "sha256:e51c688ef9a4d065a1cdf6fc88d2255ef3263b19bdd559a27f1ebb3ca16a30e9"
+LT18 = "46dea2b030daca940600c77ce1b9b0e8e12de7ed8edb143d189798043459ac77"
+RELEASE = "40f57ceea9c8cae53fa90d330b924f452d7d4e40a975bc58bc646142cdf8b9f5"
+IMAGE = "cloudbox-origin:5296444-pay"
+IMAGE_ID = "sha256:351b5c3e425f859d76e6ecbd0b70f355009e7e049e1abe76c4b680ad234c2886"
 TAG = "cloud-storage-portal:native"
 PORTAL = "cloudbox-boot-portal"
 BRIDGE = "cloudbox-alb-bridge"
-INCLUDE = "/dev/shm/cloudbox-boot-17.conf"
+INCLUDE = "/dev/shm/cloudbox-boot-18.conf"
 PUBLIC = "cloudbox.rachiba.top"
 LOCAL = "127.0.0.1:18081"
 PROXY = "127.0.0.1:8000"
@@ -56,7 +58,7 @@ def allowed(g, maintenance, available, uptime):
     return (
         not maintenance
         and not g["SuspendedProcesses"]
-        and g["LaunchTemplate"]["Version"] == "17"
+        and g["LaunchTemplate"]["Version"] == "18"
         and len(g["TargetGroupARNs"]) == 1
         and (g["MinSize"], g["DesiredCapacity"], g["MaxSize"]) == (1, 1, 2)
         and available >= 900
@@ -122,7 +124,6 @@ def image_ok():
 
 
 def cache():
-    import fast_boot
     import lab_capacity as lab
 
     if (
@@ -135,16 +136,26 @@ def cache():
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             src, dest = Path(tmp, "portal.gz"), Path(tmp, "loader.tar")
             lab.client("s3").download_file(
-                lab.BUCKET, "cloudbox-release/" + fast_boot.RELEASE + ".gz", str(src)
+                lab.BUCKET, "cloudbox-release/" + RELEASE + ".gz", str(src)
             )
             with src.open("rb") as f:
                 require(
-                    hashlib.file_digest(f, "sha256").hexdigest() == fast_boot.RELEASE
+                    hashlib.file_digest(f, "sha256").hexdigest() == RELEASE
                 )
             tagged_archive(src, dest)
             run("docker", "load", "-i", str(dest), timeout=100)
     require(image_ok())
     print("Release digest verified", flush=True)
+
+
+def payment_template(candidate, previous):
+    """Accept only the exact LT17 with the verified payments package substituted."""
+    data = base64.b64decode(candidate["UserData"], validate=True)
+    require(hashlib.sha256(data).hexdigest() == LT17)
+    require(data.count(previous.encode()) == 1 and len(previous) == len(RELEASE))
+    updated = data.replace(previous.encode(), RELEASE.encode())
+    require(hashlib.sha256(updated).hexdigest() == LT18)
+    return dict(candidate, UserData=base64.b64encode(updated).decode())
 
 
 def release(g):
@@ -153,13 +164,14 @@ def release(g):
 
     ec = lab.client("ec2")
     original, candidate = ft.candidate(ec, g)
-    (v,) = ec.describe_launch_template_versions(
-        LaunchTemplateName=ft.NAME, Versions=["17"]
-    )["LaunchTemplateVersions"]
-    require(
-        candidate == v["LaunchTemplateData"]
-        and ft.sha(base64.b64decode(candidate["UserData"])) == LT17
-    )
+    versions = {
+        v["VersionNumber"]: v["LaunchTemplateData"]
+        for v in ec.describe_launch_template_versions(
+            LaunchTemplateName=ft.NAME, Versions=["17", "18"]
+        )["LaunchTemplateVersions"]
+    }
+    require(candidate == versions[17])
+    require(payment_template(candidate, ft.RELEASE) == versions[18])
     return original
 
 
@@ -253,7 +265,7 @@ def start(original):
             PORTAL,
             "--pull=never",
             "--label",
-            "cloudbox.boot=17",
+            "cloudbox.boot=18",
             "--network",
             "bridge",
             "--publish",
@@ -345,7 +357,7 @@ def present():
             "docker",
             "ps",
             "--filter",
-            "label=cloudbox.boot=17",
+            "label=cloudbox.boot=18",
             "--format",
             "{{.Names}}",
         ).splitlines()
@@ -511,7 +523,7 @@ def install(undo):
         )
         run("systemctl", "daemon-reload")
     # Atomic host replacement. The live single-file bind keeps its old inode until reboot.
-    new = CONFIG.with_suffix(".next17")
+    new = CONFIG.with_suffix(".next18")
     require(not new.exists())
     shutil.copy2(CONFIG, new)
     new.write_bytes(data)

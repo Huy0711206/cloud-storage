@@ -190,6 +190,8 @@ class CapacityTest(unittest.TestCase):
         self.state["LaunchTemplate"]["Version"] = "17"
         self.assertTrue(boot.eligible(self.state))
         self.state["LaunchTemplate"]["Version"] = "18"
+        self.assertTrue(boot.eligible(self.state))
+        self.state["LaunchTemplate"]["Version"] = "19"
         self.assertFalse(boot.eligible(self.state))
         item["HealthStatus"] = "Unhealthy"
         with self.assertRaisesRegex(RuntimeError, "standby"):
@@ -561,10 +563,33 @@ docker load -i portal.tar.gz
             ],
         )
 
+    def test_payment_release_changes_only_the_pinned_digest(self):
+        import base64
+        import hashlib
+
+        m = self.module("origin_boot")
+        old = "a" * 64
+        payload = b"sha=" + old.encode()
+        changed = b"sha=" + m.RELEASE.encode()
+        candidate = {"ImageId": "ami", "UserData": base64.b64encode(payload).decode()}
+        pins = (hashlib.sha256(payload).hexdigest(), hashlib.sha256(changed).hexdigest())
+        with patch.multiple(m, LT17=pins[0], LT18=pins[1]):
+            data = m.payment_template(candidate, old)
+        self.assertEqual(data, dict(candidate, UserData=base64.b64encode(changed).decode()))
+        self.assertEqual(base64.b64decode(candidate["UserData"]), payload)
+        for bad in (b"other", payload * 2, payload + b" unexpected"):
+            altered = dict(candidate, UserData=base64.b64encode(bad).decode())
+            with patch.multiple(m, LT17=hashlib.sha256(bad).hexdigest(), LT18=pins[1]), self.assertRaises(ValueError):
+                m.payment_template(altered, old)
+        with self.assertRaises(ValueError):
+            m.payment_template(candidate, old)
+        with patch.multiple(m, LT17=pins[0], LT18="wrong"), self.assertRaises(ValueError):
+            m.payment_template(candidate, old)
+
     def test_origin_only_opens_for_verified_release_and_capacity(self):
         m = self.module("origin_boot")
         info = dict(
-            LaunchTemplate={"Version": "17"},
+            LaunchTemplate={"Version": "18"},
             SuspendedProcesses=[],
             TargetGroupARNs=["tg"],
             MinSize=1,
@@ -573,7 +598,8 @@ docker load -i portal.tar.gz
         )
         self.assertTrue(m.allowed(info, False, 1200, 40))
         for bad in (
-            dict(LaunchTemplate={"Version": "18"}),
+            dict(LaunchTemplate={"Version": "17"}),
+            dict(LaunchTemplate={"Version": "19"}),
             dict(SuspendedProcesses=["Launch"]),
             dict(DesiredCapacity=0),
             dict(TargetGroupARNs=[]),

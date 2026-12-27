@@ -8,8 +8,8 @@ ConditionPathExists=!/opt/cloudbox/private/asg-before-lab.json
 [Service]
 Type=oneshot
 UMask=0077
-ExecStart=/usr/bin/python3 -B /opt/cloudbox/boot17/origin_boot.py boot
-ExecStopPost=/usr/bin/python3 -B /opt/cloudbox/boot17/origin_boot.py cleanup
+ExecStart=/usr/bin/python3 -B /opt/cloudbox/boot18/origin_boot.py boot
+ExecStopPost=/usr/bin/python3 -B /opt/cloudbox/boot18/origin_boot.py cleanup
 TimeoutStartSec=900
 TimeoutStopSec=300
 NoNewPrivileges=yes
