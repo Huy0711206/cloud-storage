@@ -1,7 +1,7 @@
 import {GoogleLogin} from "./GoogleLogin"
 import {csrfToken} from "@/shared/csrf"
 import {useEffect, useRef, useState, type FormEvent} from "react"
-import {ArrowRight, CheckCircle2, CircleAlert, HardDrive, Mail, RefreshCw} from "lucide-react"
+import {ArrowRight, CheckCircle2, CircleAlert, Clock3, HardDrive, Mail, RefreshCw} from "lucide-react"
 
 import {Button} from "@/components/ui/button"
 import {Field, FieldDescription, FieldError, FieldGroup, FieldLabel} from "@/components/ui/field"
@@ -161,8 +161,8 @@ export function ResetPasswordPage({data}:{data:PageData}) {
 
 export function MessagePage({ data }: { data: PageData }) {
   const isError = data.kind === "error"
-  const emailRelated = /email|xác thực|kích hoạt|liên kết/i.test(`${data.title} ${data.text}`)
-  const Icon = isError ? CircleAlert : emailRelated && !/thành công/i.test(data.title) ? Mail : CheckCircle2
+  const emailRelated = !data.link?.[0].startsWith("/dashboard") && /email|xác thực|kích hoạt|liên kết/i.test(`${data.title} ${data.text}`)
+  const Icon = isError ? CircleAlert : data.kind==="info" && data.link?.[0]==="/dashboard#orders" ? Clock3 : emailRelated && !/thành công/i.test(data.title) ? Mail : CheckCircle2
   const primaryLink = data.link ?? (emailRelated ? ["/login", "Về trang đăng nhập"] : ["/", "Về trang chủ"])
 
   return (

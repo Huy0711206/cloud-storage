@@ -175,11 +175,11 @@ def test_sandbox_71_does_not_hide_behind_existing_order_or_extend_its_deadline(b
 ])
 def test_sandbox_probe_never_follows_or_mislabels_redirects(sandbox_head, monkeypatch, status, location):
     from app.features.payments import sandbox
-    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
+    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.LEGACY_SANDBOX_PAY_URL)
     conn = sandbox_head.return_value
     conn.getresponse.return_value.status = status
     conn.getresponse.return_value.getheader.return_value = location
-    assert sandbox.website_not_approved() is False
+    assert sandbox.checkout_problem() != 'rejected'
     conn.request.assert_called_once()
     conn.close.assert_called_once()
 
@@ -187,17 +187,135 @@ def test_sandbox_probe_never_follows_or_mislabels_redirects(sandbox_head, monkey
 def test_sandbox_probe_never_contacts_other_hosts_or_mislabels_timeouts(sandbox_head, monkeypatch):
     from app.features.payments import sandbox
     monkeypatch.setattr(settings, "vnpay_pay_url", "https://example.org/pay")
-    assert sandbox.website_not_approved() is False
+    assert sandbox.checkout_problem() is None
     sandbox_head.assert_not_called()
     monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
     conn = sandbox_head.return_value
     conn.request.side_effect = TimeoutError
-    assert sandbox.website_not_approved() is False
+    assert sandbox.checkout_problem() == 'unreachable'
     conn.close.assert_called_once()
     monkeypatch.setattr(sandbox, "monotonic", lambda: 121)
     sandbox_head.side_effect = OSError
-    assert sandbox.website_not_approved() is False
+    assert sandbox.checkout_problem() == 'unreachable'
     assert sandbox_head.call_count == 2
+
+
+@pytest.mark.parametrize("failure", ["timeout", "error", "outage"])
+def test_uncertain_sandbox_cannot_reserve_an_order(business, sandbox_head, failure):
+    client, sessions, receipts = business
+    login(client)
+    conn = sandbox_head.return_value
+    if failure == "timeout":
+        conn.request.side_effect = TimeoutError
+    elif failure == "error":
+        conn.getresponse.return_value.getheader.return_value = "/paymentv2/Payment/Error.html?code=97"
+    else:
+        conn.getresponse.return_value.status = 503
+    response = client.post("/billing/checkout", data={"plan_code": "basic", "months": 1})
+    assert response.headers["location"] == "/dashboard#plans"
+    page = client.get("/dashboard").text
+    assert "VNPay Sandbox" in page and "Chưa tạo đơn" in page and "mã 71" not in page
+    assert order(sessions) is None and not receipts
+
+
+@pytest.mark.parametrize("kind", ["timeout", "bad-signature", "foreign-redirect", "valid"])
+def test_new_sandbox_checks_the_merchant_host_before_checkout(business, monkeypatch, sandbox_head, kind):
+    from app.shared import frontend
+    client, sessions, receipts = business
+    login(client)
+    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
+    conn = sandbox_head.return_value
+    if kind == "timeout":
+        conn.request.side_effect = TimeoutError
+    else:
+        conn.getresponse.return_value.getheader.return_value = {
+            "bad-signature": "/paymentv2/Payment/Error.html?code=70",
+            "foreign-redirect": "https://sandbox.vnpayment.vn/paymentv2/Transaction/PaymentMethod.html",
+            "valid": "https://sandbox.vnpaytest.vn/paymentv2/Transaction/PaymentMethod.html",
+        }[kind]
+    location = client.post("/billing/checkout", data={"plan_code": "basic", "months": 1}).headers["location"]
+    sandbox_head.assert_called_once_with("sandbox.vnpaytest.vn", timeout=3)
+    assert frontend.payload("dashboard.html", None, {}, [], "")["payment_sandbox"] is True
+    if kind == "valid":
+        assert location.startswith(vnpay.SANDBOX_PAY_URL + "?")
+        assert vnpay.verify_response(dict(parse_qsl(urlparse(location).query)))
+        assert order(sessions).status == "pending" and not receipts
+    else:
+        assert location == "/dashboard#plans" and order(sessions) is None
+        page = client.get("/dashboard").text
+        assert "Chưa tạo đơn" in page and ("mã 70" in page) == (kind == "bad-signature")
+
+
+def test_multiple_payment_redirects_keep_the_latest_message(business, monkeypatch, sandbox_head):
+    from app.features.payments import sandbox
+    client, sessions, _ = business
+    login(client)
+    fields = {"plan_code": "basic", "months": 1}
+    conn = sandbox_head.return_value
+    conn.request.side_effect = TimeoutError
+    assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#plans"
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 130)
+    conn.request.side_effect = None
+    conn.getresponse.return_value.getheader.return_value = "/paymentv2/Payment/Error.html?code=71"
+    assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#plans"
+    page = client.get("/dashboard").text
+    assert "mã 71" in page and "chưa kết nối được" in page and order(sessions) is None
+    assert "mã 71" not in client.get("/dashboard").text
+
+
+def test_merchant_rotation_binds_both_callbacks_and_querydr_to_the_original_order(business, monkeypatch):
+    from app.features.payments import service
+    client, sessions, receipts = business
+    login(client)
+    fields = {"plan_code": "basic", "months": 1}
+    client.post("/billing/checkout", data=fields)
+    previous = order(sessions)
+    old_signed = callback(previous)
+    with sessions() as db:
+        db.get(Order, previous.id).created_at -= timedelta(hours=1)
+        db.commit()
+    monkeypatch.setattr(settings, "previous_tmn", settings.vnpay_tmn_code)
+    monkeypatch.setattr(settings, "previous_secret", settings.vnpay_hash_secret)
+    monkeypatch.setattr(settings, "previous_last_order", previous.id)
+    monkeypatch.setattr(settings, "vnpay_tmn_code", "NEW-TEST")
+    monkeypatch.setattr(settings, "vnpay_hash_secret", "second-isolated-fixture")
+    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
+    link = client.post("/billing/checkout", data=fields).headers["location"]
+    current = order(sessions)
+    assert current.id > previous.id and link.startswith(vnpay.SANDBOX_PAY_URL + "?")
+
+    def signed(row, tmn, secret):
+        params = callback(row)
+        del params["vnp_SecureHash"]
+        params["vnp_TmnCode"] = tmn
+        params["vnp_SecureHash"] = vnpay.sign(params, secret)
+        return params
+
+    for wrong in (signed(previous, settings.vnpay_tmn_code, settings.vnpay_hash_secret),
+                  signed(current, settings.previous_tmn, settings.previous_secret),
+                  signed(current, settings.vnpay_tmn_code, settings.previous_secret)):
+        assert client.get("/billing/vnpay/ipn", params=wrong).json()["RspCode"] == "97"
+        assert client.get("/billing/vnpay/return", params=wrong).status_code == 400
+    calls = []
+    def stub(url, json, timeout):
+        calls.append((urlparse(url).hostname, json["vnp_TmnCode"]))
+        return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(httpx, "post", stub)
+    for row in [previous, current]:
+        with pytest.raises(ValueError, match="Unconfirmed"):
+            vnpay.query_transaction(row, "127.0.0.1")
+    assert calls == [("sandbox.vnpayment.vn", settings.previous_tmn),
+                     ("sandbox.vnpaytest.vn", settings.vnpay_tmn_code)]
+    assert client.get("/billing/vnpay/return", params=old_signed).status_code == 200
+    assert not receipts
+    with sessions() as db:
+        assert db.query(Order).filter_by(status="pending").count() == 2
+        assert service.settle_verified(db, signed(current, settings.previous_tmn, settings.previous_secret))[0] == "97"
+    assert client.get("/billing/vnpay/ipn", params=old_signed).json()["RspCode"] == "00"
+    new_signed = signed(current, settings.vnpay_tmn_code, settings.vnpay_hash_secret)
+    assert client.get("/billing/vnpay/ipn", params=new_signed).json()["RspCode"] == "00"
+    assert client.get("/billing/vnpay/ipn", params=new_signed).json()["RspCode"] == "02"
+    assert len(receipts) == 2
 
 
 @pytest.mark.parametrize("failure", ["duplicate", "unicode"])

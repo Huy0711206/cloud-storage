@@ -47,9 +47,21 @@ Playwright kiểm tra đăng nhập, tìm kiếm, xem trước, chia sẻ, khôi
 
 ## Thử thanh toán VNPay
 
-Bộ kiểm thử backend dùng dữ liệu giả và mô phỏng phản hồi của VNPay. Khi kiểm tra thủ công, chỉ dùng [thẻ mẫu của VNPay](https://sandbox.vnpayment.vn/apis/vnpay-demo/) trên cổng thử nghiệm. Có thể lưu riêng dữ liệu mẫu trong `private/vnpay-sandbox.env` trên máy. Không nhập thẻ thật, đưa tệp vào Git hoặc nạp tệp này vào môi trường chạy ứng dụng. Chỉ nhập thông tin thẻ mẫu trên trang thử nghiệm của VNPay.
+Bộ kiểm thử backend dùng dữ liệu giả và mô phỏng phản hồi của VNPay. Khi kiểm tra thủ công, chỉ dùng [thẻ mẫu của VNPay](https://sandbox.vnpaytest.vn/apis/vnpay-demo/) trên cổng thử nghiệm. Có thể lưu riêng dữ liệu mẫu trong `private/vnpay-sandbox.env` trên máy. Không nhập thẻ thật, đưa tệp vào Git hoặc nạp tệp này vào môi trường chạy ứng dụng. Chỉ nhập thông tin thẻ mẫu trên trang thử nghiệm của VNPay.
 
 Nếu gặp [lỗi 71 khi chọn gói](../architecture/FUNCTIONS.md#thanh-toán-và-chuyển-gói), kiểm tra thông báo và xác nhận lịch sử không có đơn mới. Giao dịch trên trang demo của VNPay dùng mã website riêng. Để xác minh tích hợp CloudBox, cần xuất phát từ CloudBox và kiểm tra kết quả IPN hoặc QueryDR của chính đơn đó.
+
+Cổng mặc định dùng tên miền `sandbox.vnpaytest.vn`. Luôn lấy đúng bộ mã website, khóa ký và URL từ cùng tài khoản thử nghiệm. Đăng ký IPN tại `/billing/vnpay/ipn` trên tên miền công khai của CloudBox và kiểm tra `BASE_URL`. Khi chuyển từ cổng cũ, tạm ngừng tạo đơn rồi đối chiếu ID lớn nhất trong bảng đơn hàng. Chỉ khi có đơn cũ mới đặt đồng thời `VNPAY_PREVIOUS_TMN_CODE`, `VNPAY_PREVIOUS_HASH_SECRET` và `VNPAY_PREVIOUS_LAST_ORDER_ID`. Không chép giá trị của máy chủ sang máy phát triển.
+
+## Trình diễn thanh toán khi mất mạng
+
+Sau khi đã cài môi trường kiểm thử và biên dịch giao diện bằng `pnpm --dir apps/portal/frontend build`, mở [demo-thanh-toan.cmd](../../demo-thanh-toan.cmd) trên Windows. Trên hệ khác, dùng Python trong môi trường kiểm thử để chạy `python -B -I scripts/development/payment_demo.py`. Giữ cửa sổ lệnh mở trong lúc trình diễn.
+
+1. Bấm **Bắt đầu với 5 GB**, chọn gói **Cơ bản** một tháng, kiểm tra giá 39.000 đồng rồi chọn **Mô phỏng thanh toán**.
+2. Chọn **Chờ xác nhận từ cổng** và xem gói vẫn là 5 GB. Mở **Đơn đang chờ**, chọn **Thanh toán thành công** rồi xem gói tăng lên 100 GB và đơn được ghi nhận một lần.
+3. Dùng **Bắt đầu lại** để thử tình huống hủy. Bấm **Kết thúc** để dừng máy chủ và dọn dữ liệu tạm.
+
+Bản trình diễn hiển thị nhãn mô phỏng và chỉ nghe trên 127.0.0.1. Bản này dùng SQLite tạm và phản hồi ký bằng khóa tạo cho từng phiên. Không cần thẻ, Docker, tài khoản AWS hay kết nối VNPay. Các đường dẫn điều khiển chỉ tồn tại trong chương trình trình diễn. Kiểm tra độc lập bằng `python -B -I scripts/development/check_payment_demo.py`.
 
 ## Frontend
 

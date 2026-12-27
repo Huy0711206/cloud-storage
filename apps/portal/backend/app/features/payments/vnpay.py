@@ -8,10 +8,9 @@ import hmac
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
-from app.core.config import settings
+from app.core.config import LEGACY_SANDBOX_PAY_URL, SANDBOX_HOSTS, SANDBOX_PAY_URL, settings
 
-SANDBOX_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
-LINK_MINUTES = 15
+LINK_MINUTES = settings.payment_link_minutes
 VN_TZ = timezone(timedelta(hours=7))
 _SKIP = ("vnp_SecureHash", "vnp_SecureHashType")
 
@@ -53,16 +52,30 @@ def _is_checksum(value) -> bool:
     return isinstance(value, str) and len(value) == 128 and value.isascii()
 
 
+def merchant_for(order):
+    """Use the server-side cutoff for pre-migration orders, never the callback date."""
+    if settings.previous_last_order and order.id <= settings.previous_last_order:
+        return settings.previous_tmn, settings.previous_secret, LEGACY_SANDBOX_PAY_URL
+    return settings.vnpay_tmn_code, settings.vnpay_hash_secret, settings.vnpay_pay_url
+
+
 def verify_response(params: dict) -> bool:
     """Kiểm tra chữ ký VNPay trả về (qua Return URL hoặc IPN)."""
     received = params.get("vnp_SecureHash")
-    if not settings.vnpay_hash_secret or not _is_checksum(received):
+    merchant = params.get("vnp_TmnCode")
+    if settings.previous_last_order and merchant == settings.previous_tmn:
+        secret = settings.previous_secret
+    elif merchant == settings.vnpay_tmn_code:
+        secret = settings.vnpay_hash_secret
+    else:
+        return False
+    if not secret or not _is_checksum(received):
         return False
     received = received.lower()
     data = {k: v for k, v in params.items() if k.startswith("vnp_") and k not in _SKIP}
     # Chấp nhận cả hai cách xử lý tham số rỗng để không bị lệch với phía VNPay.
     for keep_empty in (False, True):
-        if hmac.compare_digest(sign(data, settings.vnpay_hash_secret, keep_empty), received):
+        if hmac.compare_digest(sign(data, secret, keep_empty), received):
             return True
     return False
 
@@ -71,16 +84,18 @@ def query_transaction(order, ip):
     """Verify a Sandbox QueryDR result before returning it to the settlement service."""
     import secrets
     import httpx
-    if settings.vnpay_pay_url != SANDBOX_PAY_URL:
+    merchant, secret, pay_url = merchant_for(order)
+    host = SANDBOX_HOSTS.get(pay_url)
+    if not host:
         raise ValueError("Sandbox only")
-    if not settings.vnpay_hash_secret or not settings.vnpay_tmn_code:
+    if not secret or not merchant:
         raise ValueError("Missing credentials")
     created = order.created_at.replace(tzinfo=timezone.utc).astimezone(VN_TZ)
     fields = {
         "vnp_RequestId": secrets.token_hex(12),
         "vnp_Version": "2.1.0",
         "vnp_Command": "querydr",
-        "vnp_TmnCode": settings.vnpay_tmn_code,
+        "vnp_TmnCode": merchant,
         "vnp_TxnRef": order.txn_ref,
         "vnp_TransactionDate": created.strftime("%Y%m%d%H%M%S"),
         "vnp_CreateDate": datetime.now(VN_TZ).strftime("%Y%m%d%H%M%S"),
@@ -89,10 +104,10 @@ def query_transaction(order, ip):
     }
     def checksum(values):
         payload = "|".join(str(value) for value in values).encode()
-        return hmac.new(settings.vnpay_hash_secret.encode(), payload, hashlib.sha512).hexdigest()
+        return hmac.new(secret.encode(), payload, hashlib.sha512).hexdigest()
 
     fields["vnp_SecureHash"] = checksum(fields.values())
-    response = httpx.post("https://sandbox.vnpayment.vn/merchant_webapi/api/transaction",
+    response = httpx.post(f"https://{host}/merchant_webapi/api/transaction",
                           json=fields, timeout=8)
     response.raise_for_status()
     data = response.json()
@@ -105,7 +120,7 @@ def query_transaction(order, ip):
     expected = checksum("" if value is None else value for value in values)
     received = data.get("vnp_SecureHash")
     if (not _is_checksum(received) or not hmac.compare_digest(expected, received.lower())
-            or data.get("vnp_TmnCode") != settings.vnpay_tmn_code
+            or data.get("vnp_TmnCode") != merchant
             or data.get("vnp_Command") != "querydr" or data.get("vnp_TxnRef") != order.txn_ref
             or data.get("vnp_ResponseCode") != "00" or data.get("vnp_TransactionType") != "01"
             or data.get("vnp_TransactionStatus") != "00"):

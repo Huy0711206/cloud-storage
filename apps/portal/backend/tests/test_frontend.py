@@ -27,6 +27,9 @@ def test_bootstrap_allowlist_preserves_account_and_orders():
     assert page["user"]["quota_synced"] is False
     assert page["orders"][0]["user"] is None
     assert page["orders"][0]["months"] == 12
+    assert page["orders"][0]["payment_expires_at"] == "2026-10-30T00:15:00Z"
+    order.status = "failed"
+    assert frontend.order(order)["payment_expires_at"] is None
     assert page["usage"] is None
     assert page["flashes"] == [("error", "Thử lại")]
     assert page["user"]["created_at"] == "2026-10-30T00:00:00Z"
@@ -34,6 +37,14 @@ def test_bootstrap_allowlist_preserves_account_and_orders():
     assert "password_hash" not in encoded
     assert "private-password-hash" not in encoded
     assert set(page["settings"]) == {"nc_public_url"}
+
+def test_only_show_automatic_quota_actions_when_enabled(monkeypatch):
+    for policy in ("off", "notify", "enforce"):
+        monkeypatch.setenv("CLOUDBOX_QUOTA_POLICY", policy)
+        page = frontend.payload("dashboard.html", _user(), {}, [], "http://localhost:8080")
+        assert page["quota_enforced"] is (policy == "enforce")
+        assert "payment_demo" not in page
+
 
 def test_template_escapes_script_end_tags():
     env = Environment(loader=FileSystemLoader(Path(__file__).parents[1] / "app" / "templates"))

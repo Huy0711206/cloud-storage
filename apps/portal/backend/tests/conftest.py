@@ -8,7 +8,7 @@ def sandbox_head(monkeypatch):
     from unittest.mock import Mock
     from app.features.payments import sandbox
 
-    sandbox._rejected.cache_clear()
+    sandbox._probe.cache_clear()
     monkeypatch.setattr(sandbox, "monotonic", lambda: 60)
     connection = Mock()
     response = connection.return_value.getresponse.return_value
@@ -16,7 +16,7 @@ def sandbox_head(monkeypatch):
     response.getheader.return_value = "/paymentv2/Payment/SelectMethod.html"
     monkeypatch.setattr(sandbox, "HTTPSConnection", connection)
     yield connection
-    sandbox._rejected.cache_clear()
+    sandbox._probe.cache_clear()
 
 
 def pytest_collection_modifyitems(items):

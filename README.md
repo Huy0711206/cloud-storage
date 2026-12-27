@@ -24,7 +24,7 @@ Xem [sơ đồ, xử lý sự cố và phát hành](infrastructure/aws/OPERATION
 - Trong kho cá nhân, bấm ngôi sao để thêm tệp hoặc thư mục vào **Đã đánh dấu**. Lọc kết quả theo loại, ngày sửa và kích thước. Bấm đường dẫn dưới tên để mở thư mục chứa tệp.
 - Trong kho nhóm, bấm tên tệp để xem ảnh, PDF hoặc văn bản được hỗ trợ. **Hoạt động nhóm** ghi lại các thay đổi tệp từ lúc tính năng được cài.
 - Biểu tượng chuông báo lời mời nhóm, tệp mới gửi qua liên kết nhận tệp và gói trả phí còn tối đa 7 ngày.
-- Gói dịch vụ, đơn hàng và xử lý thanh toán.
+- Gói dịch vụ, đơn hàng và thanh toán qua VNPay Sandbox. Có thể [trình diễn nâng cấp gói khi mất mạng](docs/development/DEVELOPMENT.md#trình-diễn-thanh-toán-khi-mất-mạng) bằng dữ liệu mẫu trên máy cá nhân.
 
 | Gói | Quota tài khoản | Giá tháng |
 |---|---:|---:|

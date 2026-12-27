@@ -67,7 +67,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { EmptyState, Form, PageHeading, StatusBadge, date, money, quota } from "@/shared/ui"
+import { EmptyState, Form, PageHeading, date, money, quota } from "@/shared/ui"
+import {PaymentStatus} from "@/features/payments/PaymentStatus"
 import type { Order, PageData, Plan, User } from "@/shared/types"
 
 import { AdminStorageCapacity } from "./AdminStorageCapacity"
@@ -393,7 +394,7 @@ function OrderTable({ orders, compact = false }: { orders: Order[]; compact?: bo
             </TableCell>
             <TableCell className="whitespace-nowrap">{order.plan?.name ?? "—"}<span className="ml-1 text-muted-foreground">· {order.months} tháng</span></TableCell>
             <TableCell className="whitespace-nowrap font-medium tabular-nums">{money(order.amount_vnd)}</TableCell>
-            <TableCell><StatusBadge status={order.status} />
+            <TableCell><PaymentStatus order={order} details={!compact} />
               {!compact && order.status==="pending" && <Form method="post" action={"/billing/vnpay/reconcile/"+order.id}>
                 <Button type="submit" variant="outline" size="sm">Đối soát VNPay</Button>
               </Form>}

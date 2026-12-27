@@ -27,7 +27,8 @@ $qa = @{
     STORAGE_BACKEND='local'; S3_BUCKET=$null; AWS_EC2_METADATA_DISABLED='true'
     STORAGE_ROOT=Join-Path ([IO.Path]::GetTempPath()) ('cloudbox-check-' + [guid]::NewGuid().ToString('N'))
     ADMIN_EMAIL=$null; ADMIN_PASSWORD=$null; SMTP_HOST=$null; SMTP_USER=$null; SMTP_PASSWORD=$null
-    VNPAY_TMN_CODE=$null; VNPAY_HASH_SECRET=$null; PYTEST_ADDOPTS=$null
+    VNPAY_TMN_CODE=$null; VNPAY_HASH_SECRET=$null; VNPAY_PAY_URL=$null; PYTEST_ADDOPTS=$null
+    VNPAY_PREVIOUS_TMN_CODE=$null; VNPAY_PREVIOUS_HASH_SECRET=$null; VNPAY_PREVIOUS_LAST_ORDER_ID=$null
     TEST_POSTGRES_URL=$null; CLOUDBOX_DISPOSABLE_PG=$null; PYTHONUTF8='1'
 }
 $previous = @{}
@@ -142,6 +143,9 @@ try {
     }
     if ($Mode -in 'Local','Full','Frontend' -or $wide -or ($quick -and ($code -match '^(apps/portal/frontend|packages/)'))) {
         Test-CloudFrontend -Fast:$quick
+    }
+    if ($Mode -in 'Local','Full') {
+        Invoke-CloudStep 'Payment rehearsal' $python @('-B','-I','scripts/development/check_payment_demo.py')
     }
     if ($LocalBrowser) {
         $params = @('scripts/development/check-browser.py','--local')

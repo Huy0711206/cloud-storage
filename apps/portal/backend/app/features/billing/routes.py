@@ -33,7 +33,7 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
         return RedirectResponse("/dashboard", status_code=303)
 
     # Never wait for the gateway while holding the user's row lock.
-    rejected = sandbox.website_not_approved()
+    problem = sandbox.checkout_problem()
     user = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
     now = utcnow()
     changing = user.plan_id != plan.id and user.plan_expires_at and user.plan_expires_at > now
@@ -53,15 +53,19 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
     pending = db.query(Order).filter(
         Order.user_id == user.id, Order.status == "pending", Order.created_at > now - window
     ).order_by(Order.created_at.desc()).first()
-    if pending or rejected:
+    if pending or problem:
         messages = []
-        if rejected:
+        if problem == "rejected":
             messages.append("VNPay Sandbox chưa phê duyệt website này (mã 71).")
+        elif problem == "signature":
+            messages.append("VNPay Sandbox không xác nhận được chữ ký (mã 70). Vui lòng báo quản trị viên.")
+        elif problem:
+            messages.append("CloudBox chưa kết nối được với VNPay Sandbox. Vui lòng thử lại sau ít phút.")
         if pending:
             expires = (pending.created_at + window).replace(tzinfo=timezone.utc).astimezone(vnpay.VN_TZ)
             messages.append(f"Đơn đang chờ có hạn thanh toán đến {expires:%H:%M:%S ngày %d/%m/%Y} (giờ Việt Nam).")
         messages.append("Chưa tạo đơn hàng mới.")
-        if rejected:
+        if problem == "rejected":
             messages.append("Vui lòng thử lại sau khi website được duyệt.")
         flash(request, " ".join(messages), "error")
         return RedirectResponse("/dashboard#orders" if pending else "/dashboard#plans", status_code=303)

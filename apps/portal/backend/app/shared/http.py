@@ -47,7 +47,11 @@ templates.env.filters.update(vnd=vnd, quota=quota, human_bytes=human_bytes, dt=d
 
 # ---- phiên đăng nhập ----
 def flash(request: Request, message: str, kind: str = "info") -> None:
-    request.session.setdefault("flash", []).append([kind, message])
+    # SessionMiddleware tracks assignment, not mutation of a nested list.
+    # Keep repeat redirects from growing a signed cookie indefinitely.
+    item = [kind, message]
+    earlier = [entry for entry in request.session.get("flash", []) if entry != item]
+    request.session["flash"] = [*earlier[-2:], item]
 
 
 def render(request: Request, name: str, user: User | None = None, status_code: int = 200, **ctx):

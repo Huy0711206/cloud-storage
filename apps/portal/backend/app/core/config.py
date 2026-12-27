@@ -1,6 +1,13 @@
 import os
 
 
+SANDBOX_PAY_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html"
+LEGACY_SANDBOX_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+SANDBOX_HOSTS = {
+    SANDBOX_PAY_URL: "sandbox.vnpaytest.vn",
+    LEGACY_SANDBOX_PAY_URL: "sandbox.vnpayment.vn",
+}
+
 class Settings:
     """Đọc toàn bộ cấu hình từ biến môi trường (xem .env.example)."""
 
@@ -26,9 +33,20 @@ class Settings:
 
         self.vnpay_tmn_code = e("VNPAY_TMN_CODE", "")
         self.vnpay_hash_secret = e("VNPAY_HASH_SECRET", "")
-        self.vnpay_pay_url = e("VNPAY_PAY_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+        self.vnpay_pay_url = e("VNPAY_PAY_URL", SANDBOX_PAY_URL)
+        self.previous_tmn = e("VNPAY_PREVIOUS_TMN_CODE", "")
+        self.previous_secret = e("VNPAY_PREVIOUS_HASH_SECRET", "")
+        self.previous_last_order = int(e("VNPAY_PREVIOUS_LAST_ORDER_ID", "0") or "0")
+        if self.previous_last_order or self.previous_tmn or self.previous_secret:
+            if (self.previous_last_order < 1 or not self.previous_tmn or not self.previous_secret
+                    or not self.vnpay_tmn_code or not self.vnpay_hash_secret
+                    or self.previous_tmn == self.vnpay_tmn_code
+                    or self.previous_secret == self.vnpay_hash_secret
+                    or self.vnpay_pay_url != SANDBOX_PAY_URL):
+                raise ValueError("Invalid Sandbox merchant transition")
 
         self.plan_days_per_month = 30
+        self.payment_link_minutes = 15
 
 
 settings = Settings()

@@ -51,7 +51,10 @@ services:
       CLOUDBOX_QUOTA_POLICY: ${CLOUDBOX_QUOTA_POLICY:-off}
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
-      VNPAY_PAY_URL: ${VNPAY_PAY_URL}
+      VNPAY_PREVIOUS_TMN_CODE: ${VNPAY_PREVIOUS_TMN_CODE:-}
+      VNPAY_PREVIOUS_HASH_SECRET: ${VNPAY_PREVIOUS_HASH_SECRET:-}
+      VNPAY_PREVIOUS_LAST_ORDER_ID: ${VNPAY_PREVIOUS_LAST_ORDER_ID:-}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html}
     volumes:
       - cloudbox_data:/data/cloudbox
 

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CloudBox · Mô phỏng thanh toán</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *{box-sizing:border-box}body{margin:0;color:#10264b;background:#f3f8ff;font:16px/1.55 "Segoe UI",Arial,sans-serif}
+    button,a{font:inherit;cursor:pointer}button,.button{display:block;border:1px solid #ccdaed;border-radius:12px;background:white;
+      padding:12px 18px;text-align:center;font-weight:600;color:#143764;text-decoration:none;transition:background .15s}
+    button:hover,.button:hover{background:#edf5ff}button:focus-visible,a:focus-visible{outline:3px solid #70baff;outline-offset:3px}
+    .primary{background:#1854dd;border-color:#1854dd;color:white}.primary:hover{background:#103fb8}
+    .screen{min-height:100dvh;display:grid;place-items:center;padding:20px;
+      background:radial-gradient(ellipse at top left,#cde7ff 0,transparent 55%),linear-gradient(135deg,#edf6ff,#f8faff)}
+    main{max-width:478px;width:100%;padding:clamp(21px,5vw,38px);background:white;border:1px solid #dbe8fb;border-radius:24px;
+      box-shadow:0 18px 60px #1d4e8c14}
+    .brand,.row,.mark{display:flex;align-items:center;gap:10px}.brand{font-size:20px;font-weight:750;letter-spacing:-.6px}
+    .mark{border-radius:11px;width:36px;height:36px;background:#1854dd;justify-content:center;color:white}
+    .tag{display:inline-block;margin-left:auto;letter-spacing:.8px;font-size:11px;font-weight:700;text-transform:uppercase;
+      color:#0a46b0;background:#e7f1ff;border-radius:9px;padding:6px 10px}
+    h1{font-size:clamp(23px,4vw,30px);letter-spacing:-.8px;line-height:1.22;margin:26px 0 10px}
+    p{margin:0 0 20px;color:#4a607e}strong{color:#10264b}
+    .ticket{border:1px solid #dae7f8;background:#f7faff;border-radius:16px;padding:16px 18px;margin:20px 0;font-size:14px}
+    .row{justify-content:space-between;color:#4a607e}.row+.row{margin-top:8px}.row strong{text-align:right}
+    .total{border-top:1px dashed #c8d9ef;padding-top:12px}.total strong{font-size:21px;color:#104bcc}
+    .actions{display:grid;gap:10px}.cancel{background:transparent;border-color:transparent;padding:6px}
+    .note{font-size:13px;margin:18px 0 0;text-align:center}
+    .workspace{height:100dvh;display:flex;flex-direction:column;background:#fff}
+    header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px clamp(10px,2vw,26px);background:#0b2650;color:white;
+      font-size:14px}header .tag{margin:0;background:#c5ebff;color:#123a65}header span:last-of-type{margin-right:auto}
+    header a,header button{display:inline-block;background:#ffffff0c;color:white;padding:5px 10px;font-size:13px;border:1px solid #ffffff42;
+      border-radius:8px;text-decoration:none}header a:hover,header button:hover{background:#ffffff22}
+    header form{display:contents}iframe{border:0;width:100%;flex:1;min-height:0}
+    @media(max-width:620px){header{gap:6px;font-size:12px}header span:last-of-type{flex:1 1 55%}
+      header a,header button{font-size:12px;padding:4px 8px}.screen{padding:12px}.ticket{padding:13px}.row{font-size:13px}}
+  </style>
+</head>
+<body>
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
+{% if mode == "workspace" %}
+<div class="workspace">
+  <header>
+    <span class="tag">Mô phỏng</span><span>Dữ liệu mẫu · Không trừ tiền</span>
+    <a href="/dashboard#plans" target="box">Chọn gói</a>
+    <a href="/demo/pending" target="box">Đơn đang chờ</a>
+    <form method="post" action="/demo/start">{{ token() }}<button>Bắt đầu lại</button></form>
+    <form method="post" action="/demo/close">{{ token() }}<button>Kết thúc</button></form>
+  </header>
+  <iframe title="CloudBox với tài khoản mẫu" name="box" src="/dashboard#plans"></iframe>
+</div>
+{% else %}
+<div class="screen">
+  <main>
+    <div class="brand">
+      <span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18H6a5 5 0 0 1-1-9.9 7 7 0 0 1 13.4 1A4.5 4.5 0 0 1 18 18h-1M12 20V10m-4 4 4-4 4 4"/></svg></span>
+      CloudBox <span class="tag">Mô phỏng</span>
+    </div>
+    {% if mode == "welcome" %}
+    <h1>Thử nâng cấp dung lượng</h1>
+    <p>Chọn gói cho tài khoản mẫu, mô phỏng phản hồi thanh toán rồi xem dung lượng và lịch sử đơn hàng thay đổi.</p>
+    <div class="ticket">
+      <div class="row">Gói ban đầu <strong>Miễn phí · 5 GB</strong></div>
+      <div class="row">Gợi ý trình diễn <strong>Cơ bản · 100 GB</strong></div>
+      <div class="row total">Thanh toán thực tế <strong>0 ₫</strong></div>
+    </div>
+    <form class="actions" method="post" action="/demo/start">{{ token() }}<button class="primary">Bắt đầu với 5 GB →</button></form>
+    <p class="note">Chạy trên máy này, không kết nối AWS hay VNPay. Dữ liệu mẫu được xóa khi bạn kết thúc.</p>
+    {% elif mode == "gateway" %}
+    <h1>Chọn kết quả giao dịch</h1>
+    <p>CloudBox sẽ xử lý phản hồi mẫu cho đơn này. Bạn không cần nhập thông tin thẻ.</p>
+    <div class="ticket">
+      <div class="row">Mã đơn <strong>{{ order.txn_ref }}</strong></div>
+      <div class="row">Gói <strong>{{ order.plan.name }} · {{ order.plan.quota_gb | quota }}</strong></div>
+      <div class="row">Thời hạn <strong>{{ order.months }} tháng</strong></div>
+      {% if order.change %}<div class="row">Kích hoạt <strong>{{ "Khi hết gói cũ" if order.change.timing == "expiry" else "Ngay khi thanh toán" }}</strong></div>{% endif %}
+      <div class="row total">Số tiền mô phỏng <strong>{{ order.amount_vnd | vnd }}</strong></div>
+    </div>
+    <form class="actions" method="post" action="/demo/result">
+      {{ token() }}<input type="hidden" name="reference" value="{{ order.txn_ref }}">
+      <button class="primary" name="outcome" value="paid">Thanh toán thành công</button>
+      <button name="outcome" value="wait">Chờ xác nhận từ cổng</button>
+      <button class="cancel" name="outcome" value="cancel">Hủy giao dịch</button>
+    </form>
+    <p class="note">Nếu chọn chờ, mở “Đơn đang chờ” trên thanh mô phỏng để gửi kết quả sau. Gói hiện tại vẫn giữ nguyên cho đến khi xác nhận.</p>
+    {% elif mode == "empty" %}
+    <h1>Không có đơn đang chờ</h1>
+    <p>Chọn một gói để tạo giao dịch mẫu mới hoặc xem lại các đơn bạn vừa thử.</p>
+    <div class="actions"><a class="button primary" href="/dashboard#plans">Chọn gói</a><a class="button" href="/dashboard#orders">Xem đơn hàng</a></div>
+    {% else %}
+    <h1>Đã kết thúc trình diễn</h1>
+    <p>Bạn có thể đóng thẻ này. Mở lại tệp demo-thanh-toan.cmd để thử từ đầu.</p>
+    {% endif %}
+  </main>
+</div>
+{% endif %}
+</body>
+</html>

@@ -35,7 +35,7 @@ export function Form({children,onSubmit,...props}:ComponentProps<"form">) {
 }
 
 export function StatusBadge({status}:{status:string}) {
- const map:Record<string,[string,string]>={review:["Cần đối soát","warning"],paid:["Đã thanh toán","success"],pending:["Chờ thanh toán","warning"],failed:["Thất bại","danger"],verified:["Đã xác thực","success"],active:["Đang hoạt động","success"],locked:["Đã khóa","danger"]}
+ const map:Record<string,[string,string]>={review:["Cần đối soát","warning"],paid:["Đã thanh toán","success"],pending:["Chờ thanh toán","warning"],expiredLink:["Liên kết hết hạn","neutral"],failed:["Thất bại","danger"],verified:["Đã xác thực","success"],active:["Đang hoạt động","success"],locked:["Đã khóa","danger"]}
  const [label,tone]=map[status]||[status,"neutral"]
  return <Badge variant="outline" data-tone={tone}>{tone==="success"?<CheckCircle2 data-icon="inline-start" aria-hidden/>:tone==="danger"?<AlertCircle data-icon="inline-start" aria-hidden/>:null}{label}</Badge>
 }

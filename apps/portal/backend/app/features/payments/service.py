@@ -6,7 +6,6 @@ log = logging.getLogger("portal.services")
 
 from app.features.payments import vnpay
 from app.features.billing.service import activate_plan, scheduled_change
-from app.core.config import settings
 
 def process_payment(db: Session, params: dict, *, display_only=False) -> tuple[str, str, Order | None, bool]:
     """Xử lý kết quả VNPay (Return URL hoặc IPN). Idempotent: gọi nhiều lần không cộng gói nhiều lần.
@@ -30,7 +29,7 @@ def settle_verified(db, params, *, display_only=False):
         amount_ok = False
     if not amount_ok:
         return "04", "Invalid amount", order, False
-    if params.get("vnp_TmnCode") != settings.vnpay_tmn_code:
+    if params.get("vnp_TmnCode") != vnpay.merchant_for(order)[0]:
         return "97", "Invalid merchant", None, False
     if display_only:
         return "00", "Display only", order, False
