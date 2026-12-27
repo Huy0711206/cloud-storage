@@ -192,6 +192,8 @@ class CapacityTest(unittest.TestCase):
         self.state["LaunchTemplate"]["Version"] = "18"
         self.assertTrue(boot.eligible(self.state))
         self.state["LaunchTemplate"]["Version"] = "19"
+        self.assertTrue(boot.eligible(self.state))
+        self.state["LaunchTemplate"]["Version"] = "20"
         self.assertFalse(boot.eligible(self.state))
         item["HealthStatus"] = "Unhealthy"
         with self.assertRaisesRegex(RuntimeError, "standby"):
@@ -570,7 +572,7 @@ docker load -i portal.tar.gz
         m = self.module("origin_boot")
         old = "a" * 64
         payload = b"sha=" + old.encode()
-        changed = b"sha=" + m.RELEASE.encode()
+        changed = b"sha=" + m.RELEASE18.encode()
         candidate = {"ImageId": "ami", "UserData": base64.b64encode(payload).decode()}
         pins = (hashlib.sha256(payload).hexdigest(), hashlib.sha256(changed).hexdigest())
         with patch.multiple(m, LT17=pins[0], LT18=pins[1]):
@@ -586,10 +588,40 @@ docker load -i portal.tar.gz
         with patch.multiple(m, LT17=pins[0], LT18="wrong"), self.assertRaises(ValueError):
             m.payment_template(candidate, old)
 
+    def test_merchant_release_pins_only_its_verified_image_and_config(self):
+        import base64
+        import hashlib
+
+        m = self.module("origin_boot")
+        marker = f"Name='{m.PARAM}'".encode()
+        current = m.RELEASE18.encode()
+        raw = current + b" " + marker
+        expected = m.RELEASE.encode() + f" Name='{m.PARAM}:{m.PARAM_VERSION}'".encode()
+
+        def candidate(payload):
+            return {"ImageId": "ami", "UserData": base64.b64encode(payload).decode()}
+
+        pinned = hashlib.sha256(expected).hexdigest()
+        with patch.multiple(m, LT18=hashlib.sha256(raw).hexdigest(), LT19=pinned):
+            self.assertEqual(m.merchant_template(candidate(raw)), candidate(expected))
+            for changed in (expected, raw + b" altered"):
+                with self.assertRaises(ValueError):
+                    m.merchant_template(candidate(changed))
+            with patch.object(m, "PARAM_VERSION", m.PARAM_VERSION + 1), self.assertRaises(ValueError):
+                m.merchant_template(candidate(raw))
+        for bad in (marker, current, raw + marker, raw + current, raw + b" " * 16384):
+            replaced = bad.replace(current, m.RELEASE.encode()).replace(
+                marker, f"Name='{m.PARAM}:{m.PARAM_VERSION}'".encode()
+            )
+            with patch.multiple(
+                m, LT18=hashlib.sha256(bad).hexdigest(), LT19=hashlib.sha256(replaced).hexdigest()
+            ), self.assertRaises(ValueError):
+                m.merchant_template(candidate(bad))
+
     def test_origin_only_opens_for_verified_release_and_capacity(self):
         m = self.module("origin_boot")
         info = dict(
-            LaunchTemplate={"Version": "18"},
+            LaunchTemplate={"Version": "19"},
             SuspendedProcesses=[],
             TargetGroupARNs=["tg"],
             MinSize=1,
@@ -599,7 +631,8 @@ docker load -i portal.tar.gz
         self.assertTrue(m.allowed(info, False, 1200, 40))
         for bad in (
             dict(LaunchTemplate={"Version": "17"}),
-            dict(LaunchTemplate={"Version": "19"}),
+            dict(LaunchTemplate={"Version": "18"}),
+            dict(LaunchTemplate={"Version": "20"}),
             dict(SuspendedProcesses=["Launch"]),
             dict(DesiredCapacity=0),
             dict(TargetGroupARNs=[]),

@@ -23,13 +23,16 @@ CONFIG = ROOT / "alb-nginx.conf"
 ORIGINAL = "5ea6e37598c0f5d40f92f627897fd3a0c39c4e178f9b0662b0bc924340a79e97"
 LT17 = "e2165874317f8356f7c8409201fed020d91c5814eefc8b7e223bf2d5ed76ad5c"
 LT18 = "46dea2b030daca940600c77ce1b9b0e8e12de7ed8edb143d189798043459ac77"
-RELEASE = "40f57ceea9c8cae53fa90d330b924f452d7d4e40a975bc58bc646142cdf8b9f5"
-IMAGE = "cloudbox-origin:5296444-pay"
-IMAGE_ID = "sha256:351b5c3e425f859d76e6ecbd0b70f355009e7e049e1abe76c4b680ad234c2886"
+LT19 = "8edb5c8ec99b7ddbc04311756ead6df0b57e5c4b9c1034e6d060f7bf70d88a70"
+RELEASE18 = "40f57ceea9c8cae53fa90d330b924f452d7d4e40a975bc58bc646142cdf8b9f5"
+RELEASE = "dd70ad45da2db990376bae41249ad47475e8b3b1dcb7a52f14f408d110b13956"
+PARAM_VERSION = 2
+IMAGE = "cloudbox-origin:4d561f8-pay"
+IMAGE_ID = "sha256:f501e883dadcf6564e22a05885f8333ae606dc41018a42c528dab3576e3f9682"
 TAG = "cloud-storage-portal:native"
 PORTAL = "cloudbox-boot-portal"
 BRIDGE = "cloudbox-alb-bridge"
-INCLUDE = "/dev/shm/cloudbox-boot-18.conf"
+INCLUDE = "/dev/shm/cloudbox-boot-19.conf"
 PUBLIC = "cloudbox.rachiba.top"
 LOCAL = "127.0.0.1:18081"
 PROXY = "127.0.0.1:8000"
@@ -58,7 +61,7 @@ def allowed(g, maintenance, available, uptime):
     return (
         not maintenance
         and not g["SuspendedProcesses"]
-        and g["LaunchTemplate"]["Version"] == "18"
+        and g["LaunchTemplate"]["Version"] == "19"
         and len(g["TargetGroupARNs"]) == 1
         and (g["MinSize"], g["DesiredCapacity"], g["MaxSize"]) == (1, 1, 2)
         and available >= 900
@@ -152,9 +155,21 @@ def payment_template(candidate, previous):
     """Accept only the exact LT17 with the verified payments package substituted."""
     data = base64.b64decode(candidate["UserData"], validate=True)
     require(hashlib.sha256(data).hexdigest() == LT17)
-    require(data.count(previous.encode()) == 1 and len(previous) == len(RELEASE))
-    updated = data.replace(previous.encode(), RELEASE.encode())
+    require(data.count(previous.encode()) == 1 and len(previous) == len(RELEASE18))
+    updated = data.replace(previous.encode(), RELEASE18.encode())
     require(hashlib.sha256(updated).hexdigest() == LT18)
+    return dict(candidate, UserData=base64.b64encode(updated).decode())
+
+
+def merchant_template(candidate):
+    """Pin the new image and the matching SecureString version without embedding its value."""
+    data = base64.b64decode(candidate["UserData"], validate=True)
+    require(hashlib.sha256(data).hexdigest() == LT18)
+    source = f"Name='{PARAM}'".encode()
+    pinned = f"Name='{PARAM}:{PARAM_VERSION}'".encode()
+    require(data.count(source) == 1 and data.count(RELEASE18.encode()) == 1)
+    updated = data.replace(source, pinned).replace(RELEASE18.encode(), RELEASE.encode())
+    require(len(updated) <= 16384 and hashlib.sha256(updated).hexdigest() == LT19)
     return dict(candidate, UserData=base64.b64encode(updated).decode())
 
 
@@ -167,11 +182,12 @@ def release(g):
     versions = {
         v["VersionNumber"]: v["LaunchTemplateData"]
         for v in ec.describe_launch_template_versions(
-            LaunchTemplateName=ft.NAME, Versions=["17", "18"]
+            LaunchTemplateName=ft.NAME, Versions=["17", "18", "19"]
         )["LaunchTemplateVersions"]
     }
     require(candidate == versions[17])
     require(payment_template(candidate, ft.RELEASE) == versions[18])
+    require(merchant_template(versions[18]) == versions[19])
     return original
 
 
@@ -185,7 +201,7 @@ def environment(original, directory):
     prefix = init[: init.index("sha='")]
     payload = init[init.index("env=boto3.client") :]
     require(payload.count("Name='" + PARAM + "'") == 1)
-    payload = payload.replace("Name='" + PARAM + "'", "Name='" + PARAM + ":1'")
+    payload = payload.replace(f"Name='{PARAM}'", f"Name='{PARAM}:{PARAM_VERSION}'")
     private = directory / "private"
     private.mkdir(mode=0o700)
     subprocess.run(
@@ -215,7 +231,13 @@ def environment(original, directory):
         and values["BASE_URL"].rstrip("/") == "https://" + PUBLIC
         and values["S3_BUCKET"] == lab.BUCKET
         and values.get("CLOUDBOX_QUOTA_POLICY", "off") == "off"
-        and lab.client("ssm").get_parameter(Name=PARAM)["Parameter"]["Version"] == 1
+        and lab.client("ssm").get_parameter(Name=f"{PARAM}:{PARAM_VERSION}")["Parameter"]["Version"] == PARAM_VERSION
+        and values.get("VNPAY_PAY_URL") == "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html"
+        and values.get("VNPAY_PREVIOUS_LAST_ORDER_ID", "").isdecimal()
+        and int(values["VNPAY_PREVIOUS_LAST_ORDER_ID"]) > 0
+        and all(values.get(k) for k in (
+            "VNPAY_TMN_CODE", "VNPAY_HASH_SECRET", "VNPAY_PREVIOUS_TMN_CODE", "VNPAY_PREVIOUS_HASH_SECRET"
+        ))
     )
     return env, cert
 
@@ -265,7 +287,7 @@ def start(original):
             PORTAL,
             "--pull=never",
             "--label",
-            "cloudbox.boot=18",
+            "cloudbox.boot=19",
             "--network",
             "bridge",
             "--publish",
@@ -357,7 +379,7 @@ def present():
             "docker",
             "ps",
             "--filter",
-            "label=cloudbox.boot=18",
+            "label=cloudbox.boot=19",
             "--format",
             "{{.Names}}",
         ).splitlines()
@@ -523,7 +545,7 @@ def install(undo):
         )
         run("systemctl", "daemon-reload")
     # Atomic host replacement. The live single-file bind keeps its old inode until reboot.
-    new = CONFIG.with_suffix(".next18")
+    new = CONFIG.with_suffix(".next19")
     require(not new.exists())
     shutil.copy2(CONFIG, new)
     new.write_bytes(data)
