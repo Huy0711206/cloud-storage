@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 import re
 import secrets
 from fastapi import APIRouter, Depends, Form, Request
@@ -49,15 +49,22 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
     if services.scheduled_change(db, user.id):
         flash(request, "Bạn đã có một gói chờ kích hoạt.", "error")
         return RedirectResponse("/dashboard#plans", status_code=303)
-    pending = db.query(Order).filter(Order.user_id == user.id, Order.status == "pending",
-                                     Order.created_at > now - timedelta(minutes=15)).first()
-    if pending:
-        flash(request, "Đã có đơn chờ thanh toán trong 15 phút. Vui lòng kiểm tra đơn hàng.", "error")
-        return RedirectResponse("/dashboard#orders", status_code=303)
-    if rejected:
-        flash(request, "VNPay Sandbox chưa phê duyệt website này (mã 71). "
-                       "Chưa tạo đơn hàng. Vui lòng thử lại sau khi website được duyệt.", "error")
-        return RedirectResponse("/dashboard#plans", status_code=303)
+    window = timedelta(minutes=vnpay.LINK_MINUTES)
+    pending = db.query(Order).filter(
+        Order.user_id == user.id, Order.status == "pending", Order.created_at > now - window
+    ).order_by(Order.created_at.desc()).first()
+    if pending or rejected:
+        messages = []
+        if rejected:
+            messages.append("VNPay Sandbox chưa phê duyệt website này (mã 71).")
+        if pending:
+            expires = (pending.created_at + window).replace(tzinfo=timezone.utc).astimezone(vnpay.VN_TZ)
+            messages.append(f"Đơn đang chờ có hạn thanh toán đến {expires:%H:%M:%S ngày %d/%m/%Y} (giờ Việt Nam).")
+        messages.append("Chưa tạo đơn hàng mới.")
+        if rejected:
+            messages.append("Vui lòng thử lại sau khi website được duyệt.")
+        flash(request, " ".join(messages), "error")
+        return RedirectResponse("/dashboard#orders" if pending else "/dashboard#plans", status_code=303)
     order = Order(user_id=user.id, plan_id=plan.id, months=months,
                   amount_vnd=services.calc_amount(plan, months), txn_ref=secrets.token_hex(8).upper())
     if changing:

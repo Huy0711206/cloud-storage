@@ -11,6 +11,7 @@ from urllib.parse import quote_plus
 from app.core.config import settings
 
 SANDBOX_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+LINK_MINUTES = 15
 VN_TZ = timezone(timedelta(hours=7))
 _SKIP = ("vnp_SecureHash", "vnp_SecureHashType")
 
@@ -27,7 +28,7 @@ def sign(params: dict, secret: str, keep_empty: bool = False) -> str:
 
 
 def build_payment_url(*, txn_ref: str, amount_vnd: int, order_info: str, ip_addr: str,
-                      return_url: str, expire_minutes: int = 15, created_at=None) -> str:
+                      return_url: str, expire_minutes: int = LINK_MINUTES, created_at=None) -> str:
     now = created_at.replace(tzinfo=timezone.utc).astimezone(VN_TZ) if created_at else datetime.now(VN_TZ)
     params = {
         "vnp_Version": "2.1.0",

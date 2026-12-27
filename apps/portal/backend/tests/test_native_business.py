@@ -128,11 +128,40 @@ def test_sandbox_approval_is_rechecked_without_reusing_probe(business, sandbox_h
     assert row.txn_ref not in conn.request.call_args.args[1]
     assert vnpay.verify_response(params) and not receipts
     assert conn.request.call_count == 2
-    monkeypatch.setattr(sandbox, "monotonic", lambda: 182)
-    response.getheader.return_value = "/paymentv2/Payment/Error.html?code=71"
+
+
+def test_sandbox_71_does_not_hide_behind_existing_order_or_extend_its_deadline(business, sandbox_head, monkeypatch):
+    from app.features.billing import routes
+    from app.features.payments import sandbox
+
+    client, sessions, receipts = business
+    login(client)
+    fields = {"plan_code": "standard", "months": 1}
+    link = client.post("/billing/checkout", data=fields).headers["location"]
+    row = order(sessions)
+    expires = row.created_at + timedelta(minutes=15)
+    end_vn = expires + timedelta(hours=7)
+    assert dict(parse_qsl(urlparse(link).query))["vnp_ExpireDate"] == end_vn.strftime("%Y%m%d%H%M%S")
+
+    monkeypatch.setattr(routes, "utcnow", lambda: expires - timedelta(seconds=1))
     assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#orders"
+    page = client.get("/dashboard").text
+    assert end_vn.strftime("%H:%M:%S") in page and "mã 71" not in page
+
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 182)
+    sandbox_head.return_value.getresponse.return_value.getheader.return_value = "/paymentv2/Payment/Error.html?code=71"
+    assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#orders"
+    page = client.get("/dashboard").text
+    assert "mã 71" in page and end_vn.strftime("%H:%M:%S") in page
+
+    monkeypatch.setattr(routes, "utcnow", lambda: expires)
+    assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#plans"
+    page = client.get("/dashboard").text
+    assert "mã 71" in page and "Chưa tạo đơn" in page
     with sessions() as db:
-        assert db.query(Order).count() == 1 and db.get(Order, row.id).status == "pending"
+        stored = db.get(Order, row.id)
+        assert db.query(Order).count() == 1 and stored.status == "pending"
+        assert stored.created_at == row.created_at and not receipts
 
 
 @pytest.mark.parametrize("status, location", [
