@@ -1,3 +1,5 @@
+from ipaddress import ip_address
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -31,10 +33,21 @@ def _send_receipt(order_id, deliver, *args):
         logging.getLogger(__name__).warning("Payment receipt failed for order %s", order_id)
 
 
+def _callback_params(request: Request) -> dict[str, str]:
+    """Reject ambiguous VNPay fields before verifying either callback."""
+    params = {}
+    for key, value in request.query_params.multi_items():
+        if key.startswith("vnp_"):
+            if key in params:
+                return {}
+            params[key] = value
+    return params
+
+
 @router.get("/vnpay/return")
 def vnpay_return(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """Trình duyệt của khách được VNPay chuyển về đây sau khi thanh toán."""
-    code, _, order, _ = payment_services.process_payment(db, dict(request.query_params), display_only=True)
+    code, _, order, _ = payment_services.process_payment(db, _callback_params(request), display_only=True)
 
     if code == "97":
         return render(request, "message.html", None, status_code=400, title="Không xác minh được giao dịch",
@@ -63,11 +76,19 @@ def vnpay_return(request: Request, background: BackgroundTasks, db: Session = De
 @router.get("/vnpay/ipn")
 def vnpay_ipn(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """VNPay gọi máy chủ-tới-máy chủ để xác nhận kết quả. Cần địa chỉ công khai (ví dụ qua ngrok)."""
-    code, message, order, newly_paid = payment_services.process_payment(db, dict(request.query_params))
+    code, message, order, newly_paid = payment_services.process_payment(db, _callback_params(request))
     if newly_paid:
         _queue_receipt(background, order)
     return JSONResponse({"RspCode": code, "Message": message})
 
+
+def _query_server_ip(request: Request) -> str:
+    # QueryDR needs the server address, never the operator's IP or proxy headers.
+    address = request.scope.get("server")
+    try:
+        return str(ip_address(address[0])) if address else "127.0.0.1"
+    except ValueError:
+        return "127.0.0.1"
 
 
 @router.post("/vnpay/reconcile/{order_id}")
@@ -81,7 +102,7 @@ def reconcile(order_id: int, request: Request, background: BackgroundTasks,
         flash(request, "Đơn không còn chờ xác nhận.", "error")
     else:
         try:
-            data = query_transaction(order, request.client.host)
+            data = query_transaction(order, _query_server_ip(request))
             db.expire_all()
             _, _, confirmed, paid = payment_services.settle_verified(db, data)
             if paid:

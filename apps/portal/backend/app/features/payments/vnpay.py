@@ -10,6 +10,7 @@ from urllib.parse import quote_plus
 
 from app.core.config import settings
 
+SANDBOX_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
 VN_TZ = timezone(timedelta(hours=7))
 _SKIP = ("vnp_SecureHash", "vnp_SecureHashType")
 
@@ -47,11 +48,16 @@ def build_payment_url(*, txn_ref: str, amount_vnd: int, order_info: str, ip_addr
     return f"{settings.vnpay_pay_url}?{_encode(params)}&vnp_SecureHash={secure_hash}"
 
 
+def _is_checksum(value) -> bool:
+    return isinstance(value, str) and len(value) == 128 and value.isascii()
+
+
 def verify_response(params: dict) -> bool:
     """Kiểm tra chữ ký VNPay trả về (qua Return URL hoặc IPN)."""
-    received = (params.get("vnp_SecureHash") or "").lower()
-    if not received or not settings.vnpay_hash_secret:
+    received = params.get("vnp_SecureHash")
+    if not settings.vnpay_hash_secret or not _is_checksum(received):
         return False
+    received = received.lower()
     data = {k: v for k, v in params.items() if k.startswith("vnp_") and k not in _SKIP}
     # Chấp nhận cả hai cách xử lý tham số rỗng để không bị lệch với phía VNPay.
     for keep_empty in (False, True):
@@ -64,7 +70,7 @@ def query_transaction(order, ip):
     """Verify a Sandbox QueryDR result before returning it to the settlement service."""
     import secrets
     import httpx
-    if settings.vnpay_pay_url != "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html":
+    if settings.vnpay_pay_url != SANDBOX_PAY_URL:
         raise ValueError("Sandbox only")
     if not settings.vnpay_hash_secret or not settings.vnpay_tmn_code:
         raise ValueError("Missing credentials")
@@ -93,8 +99,12 @@ def query_transaction(order, ip):
             "TransactionNo TransactionType TransactionStatus OrderInfo PromotionCode PromotionAmount")
     if not isinstance(data, dict):
         raise ValueError("Invalid result")
-    expected = checksum(data.get("vnp_" + key) or "" for key in keys.split())
-    if (not hmac.compare_digest(expected, str(data.get("vnp_SecureHash", "")).lower())
+    # A numeric zero (notably PromotionAmount) is part of the signed payload.
+    values = (data.get("vnp_" + key) for key in keys.split())
+    expected = checksum("" if value is None else value for value in values)
+    received = data.get("vnp_SecureHash")
+    if (not _is_checksum(received) or not hmac.compare_digest(expected, received.lower())
+            or data.get("vnp_TmnCode") != settings.vnpay_tmn_code
             or data.get("vnp_Command") != "querydr" or data.get("vnp_TxnRef") != order.txn_ref
             or data.get("vnp_ResponseCode") != "00" or data.get("vnp_TransactionType") != "01"
             or data.get("vnp_TransactionStatus") != "00"):

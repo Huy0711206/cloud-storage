@@ -45,6 +45,12 @@ pwsh -File scripts/development/check.ps1 -Mode Browser -LocalBrowser
 
 Playwright kiểm tra đăng nhập, tìm kiếm, xem trước, chia sẻ, khôi phục, kho nhóm và thu hồi phiên. Chỉ chạy với tài khoản giả. Ảnh lỗi che input, textarea, code và pre. Để điều tra local có thể đặt CLOUDBOX_QA_TRACE=1 trong tiến trình QA. Trace có thể chứa phiên và dữ liệu mạng, không chia sẻ hoặc commit. Thư mục artifacts/harness bị Git bỏ qua. Khi chạy Browser với image, cài Chromium bằng Python QA và lệnh -m playwright install chromium.
 
+## Thử thanh toán VNPay
+
+Bộ kiểm thử backend dùng dữ liệu giả và mô phỏng phản hồi của VNPay. Khi kiểm tra thủ công, chỉ dùng [thẻ mẫu của VNPay](https://sandbox.vnpayment.vn/apis/vnpay-demo/) trên cổng thử nghiệm. Có thể lưu riêng dữ liệu mẫu trong `private/vnpay-sandbox.env` trên máy. Không nhập thẻ thật, đưa tệp vào Git hoặc nạp tệp này vào môi trường chạy ứng dụng. Chỉ nhập thông tin thẻ mẫu trên trang thử nghiệm của VNPay.
+
+Nếu gặp [lỗi 71 khi chọn gói](../architecture/FUNCTIONS.md#thanh-toán-và-chuyển-gói), kiểm tra thông báo và xác nhận lịch sử không có đơn mới. Giao dịch trên trang demo của VNPay dùng mã website riêng. Để xác minh tích hợp CloudBox, cần xuất phát từ CloudBox và kiểm tra kết quả IPN hoặc QueryDR của chính đơn đó.
+
 ## Frontend
 
 Từ root dự án:

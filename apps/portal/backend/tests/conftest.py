@@ -2,6 +2,23 @@
 import pytest
 
 
+@pytest.fixture
+def sandbox_head(monkeypatch):
+    """Isolate the Sandbox preflight for checkout and its shared business fixture."""
+    from unittest.mock import Mock
+    from app.features.payments import sandbox
+
+    sandbox._rejected.cache_clear()
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 60)
+    connection = Mock()
+    response = connection.return_value.getresponse.return_value
+    response.status = 302
+    response.getheader.return_value = "/paymentv2/Payment/SelectMethod.html"
+    monkeypatch.setattr(sandbox, "HTTPSConnection", connection)
+    yield connection
+    sandbox._rejected.cache_clear()
+
+
 def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name

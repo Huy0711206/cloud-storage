@@ -27,7 +27,7 @@ ADMIN_EMAIL="admin.business@example.com"
 
 
 @pytest.fixture
-def business(tmp_path,monkeypatch):
+def business(tmp_path, monkeypatch, sandbox_head):
     engine=create_engine("sqlite:///"+str(tmp_path/"business.db"),connect_args={"check_same_thread":False})
     Base.metadata.create_all(engine)
     sessions=sessionmaker(bind=engine,expire_on_commit=False)
@@ -82,6 +82,108 @@ def callback(row,amount=None,code="00"):
             "vnp_PayDate":"20261108120000"}
     params["vnp_SecureHash"]=vnpay.sign(params,settings.vnpay_hash_secret)
     return params
+
+
+def test_sandbox_71_creates_no_pending_order_or_upgrade(business, sandbox_head):
+    client, sessions, receipts = business
+    login(client)
+    conn = sandbox_head.return_value
+    conn.getresponse.return_value.getheader.return_value = "/paymentv2/Payment/Error.html?code=71"
+    for _ in range(2):
+        result = client.post("/billing/checkout", data={"plan_code": "basic", "months": 1})
+        assert result.headers["location"] == "/dashboard#plans"
+        page = client.get("/dashboard").text
+        assert "mã 71" in page and "Chưa tạo đơn" in page
+        assert settings.vnpay_hash_secret not in page and "vnp_SecureHash" not in page
+    assert order(sessions) is None and not receipts
+    with sessions() as db:
+        assert db.query(User).filter_by(email=USER_EMAIL).one().plan.code == "free"
+    sandbox_head.assert_called_once_with("sandbox.vnpayment.vn", timeout=3)
+    conn.close.assert_called_once()
+    assert conn.request.call_args.kwargs["headers"]["User-Agent"].startswith("CloudBox/")
+    method, path = conn.request.call_args.args
+    assert method == "HEAD" and path.startswith("/paymentv2/vpcpay.html?")
+    fields = dict(parse_qsl(urlparse(path).query))
+    assert fields["vnp_TxnRef"].startswith("CBTEST") and vnpay.verify_response(fields)
+    assert fields["vnp_IpAddr"] == "127.0.0.1"
+    assert "basic" not in fields["vnp_OrderInfo"] and USER_EMAIL not in path
+
+
+def test_sandbox_approval_is_rechecked_without_reusing_probe(business, sandbox_head, monkeypatch):
+    from app.features.payments import sandbox
+    client, sessions, receipts = business
+    login(client)
+    fields = {"plan_code": "basic", "months": 1}
+    conn = sandbox_head.return_value
+    response = conn.getresponse.return_value
+    response.getheader.return_value = "https://sandbox.vnpayment.vn/paymentv2/Payment/Error.html?code=71"
+    client.post("/billing/checkout", data=fields)
+    assert order(sessions) is None
+    response.getheader.return_value = "/paymentv2/Payment/SelectMethod.html"
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 121)
+    link = client.post("/billing/checkout", data=fields).headers["location"]
+    params = dict(parse_qsl(urlparse(link).query))
+    row = order(sessions)
+    assert row.txn_ref == params["vnp_TxnRef"] and row.status == "pending"
+    assert row.txn_ref not in conn.request.call_args.args[1]
+    assert vnpay.verify_response(params) and not receipts
+    assert conn.request.call_count == 2
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 182)
+    response.getheader.return_value = "/paymentv2/Payment/Error.html?code=71"
+    assert client.post("/billing/checkout", data=fields).headers["location"] == "/dashboard#orders"
+    with sessions() as db:
+        assert db.query(Order).count() == 1 and db.get(Order, row.id).status == "pending"
+
+
+@pytest.mark.parametrize("status, location", [
+    (302, "//other.example/paymentv2/Payment/Error.html?code=71"),
+    (302, "http://sandbox.vnpayment.vn/paymentv2/Payment/Error.html?code=71"),
+    (302, "/paymentv2/Payment/Error.html?code=71&code=00"),
+    (302, "/paymentv2/Payment/Error.html?code=97"),
+    (302, "/paymentv2/Payment/SelectMethod.html?code=71"),
+    (302, ""),
+    (200, "/paymentv2/Payment/Error.html?code=71"),
+])
+def test_sandbox_probe_never_follows_or_mislabels_redirects(sandbox_head, monkeypatch, status, location):
+    from app.features.payments import sandbox
+    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
+    conn = sandbox_head.return_value
+    conn.getresponse.return_value.status = status
+    conn.getresponse.return_value.getheader.return_value = location
+    assert sandbox.website_not_approved() is False
+    conn.request.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_sandbox_probe_never_contacts_other_hosts_or_mislabels_timeouts(sandbox_head, monkeypatch):
+    from app.features.payments import sandbox
+    monkeypatch.setattr(settings, "vnpay_pay_url", "https://example.org/pay")
+    assert sandbox.website_not_approved() is False
+    sandbox_head.assert_not_called()
+    monkeypatch.setattr(settings, "vnpay_pay_url", vnpay.SANDBOX_PAY_URL)
+    conn = sandbox_head.return_value
+    conn.request.side_effect = TimeoutError
+    assert sandbox.website_not_approved() is False
+    conn.close.assert_called_once()
+    monkeypatch.setattr(sandbox, "monotonic", lambda: 121)
+    sandbox_head.side_effect = OSError
+    assert sandbox.website_not_approved() is False
+    assert sandbox_head.call_count == 2
+
+
+@pytest.mark.parametrize("failure", ["duplicate", "unicode"])
+def test_invalid_sandbox_callback_never_settles_or_raises(business, failure):
+    client, sessions, receipts = business
+    login(client)
+    client.post("/billing/checkout", data={"plan_code": "basic", "months": 1})
+    params = callback(order(sessions))
+    if failure == "duplicate":
+        params = [("vnp_Amount", "1"), *params.items()]
+    else:
+        params["vnp_SecureHash"] = "é" * 128
+    assert client.get("/billing/vnpay/ipn", params=params).json()["RspCode"] == "97"
+    assert client.get("/billing/vnpay/return", params=params).status_code == 400
+    assert order(sessions).status == "pending" and not receipts
 
 
 @pytest.mark.parametrize("months,multiplier",[(1,1),(3,3),(12,10)])
@@ -447,9 +549,71 @@ def test_querydr_signature_and_incomplete_ipn(business, monkeypatch):
         return httpx.Response(200, json=data, request=httpx.Request("POST",url))
     monkeypatch.setattr(httpx, "post", reply)
     assert vnpay.query_transaction(row,"127.0.0.1") == data
+    data["vnp_PromotionAmount"] = 0
+    data["vnp_SecureHash"] = hmac.digest(
+        settings.vnpay_hash_secret.encode(), payload + b"0", "sha512"
+    ).hex()
+    assert vnpay.query_transaction(row, "127.0.0.1") == data
+    for name, invalid in (("vnp_TmnCode", "OTHER"), ("vnp_TransactionStatus", ""), ("vnp_TxnRef", "OTHER")):
+        original = data[name]
+        data[name] = invalid
+        raw = "|".join(str(value) for key, value in data.items() if key != "vnp_SecureHash")
+        data["vnp_SecureHash"] = hmac.digest(settings.vnpay_hash_secret.encode(), raw.encode(), "sha512").hex()
+        with pytest.raises(ValueError, match="Unconfirmed payment"):
+            vnpay.query_transaction(row, "127.0.0.1")
+        data[name] = original
+    data["vnp_SecureHash"] = hmac.digest(settings.vnpay_hash_secret.encode(), payload + b"0", "sha512").hex()
     data["vnp_Amount"] = "1"
     with pytest.raises(ValueError):
         vnpay.query_transaction(row,"127.0.0.1")
+    assert order(sessions).status == "pending" and not receipts
+
+
+def test_sandbox_querydr_uses_numeric_server_address():
+    from fastapi import Request
+    from app.features.payments.routes import _query_server_ip
+
+    request = Request({"type": "http", "server": ("192.0.2.17", 8000), "client": ("192.0.2.1", 1234),
+                       "headers": [(b"x-forwarded-for", b"203.0.113.9")]})
+    assert _query_server_ip(request) == "192.0.2.17"
+
+
+def test_sandbox_reconcile_uses_server_ip_and_settles_only_once(business, monkeypatch):
+    import hmac
+    client, sessions, receipts = business
+    login(client)
+    payment = client.post("/billing/checkout", data={"plan_code": "basic", "months": 1})
+    row = order(sessions)
+    created = dict(parse_qsl(urlparse(payment.headers["location"]).query))["vnp_CreateDate"]
+    path = f"/billing/vnpay/reconcile/{row.id}"
+    assert client.post(path).status_code == 403
+    login(client, ADMIN_EMAIL)
+    requests = []
+
+    def reply(url, json, timeout):
+        requests.append(json)
+        assert json["vnp_IpAddr"] == "127.0.0.1"  # TestClient has no numeric server address.
+        assert json["vnp_TransactionDate"] == created
+        request_keys = "RequestId Version Command TmnCode TxnRef TransactionDate CreateDate IpAddr OrderInfo"
+        raw = "|".join(json["vnp_" + name] for name in request_keys.split())
+        key = settings.vnpay_hash_secret.encode()
+        assert hmac.digest(key, raw.encode(), "sha512").hex() == json["vnp_SecureHash"]
+        data = dict(vnp_ResponseId="1", vnp_Command="querydr", vnp_ResponseCode="00",
+                    vnp_Message="ok", vnp_TmnCode=settings.vnpay_tmn_code, vnp_TxnRef=row.txn_ref,
+                    vnp_Amount=row.amount_vnd * 100, vnp_BankCode="NCB", vnp_PayDate=created,
+                    vnp_TransactionNo="12345", vnp_TransactionType="01", vnp_TransactionStatus="00",
+                    vnp_OrderInfo="test", vnp_PromotionCode="", vnp_PromotionAmount=0)
+        raw = "|".join(str(value) for value in data.values())
+        data["vnp_SecureHash"] = hmac.digest(key, raw.encode(), "sha512").hex()
+        return httpx.Response(200, json=data, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", reply)
+    for _ in range(2):
+        response = client.post(path, headers={"X-Forwarded-For": "203.0.113.9"})
+        assert response.headers["location"] == "/admin/orders"
+    assert order(sessions).status == "paid"
+    assert client.get("/billing/vnpay/ipn", params=callback(row)).json()["RspCode"] == "02"
+    assert len(receipts) == len(requests) == 1
 
 
 def test_expiry_reminder_is_sent_once(business, monkeypatch):

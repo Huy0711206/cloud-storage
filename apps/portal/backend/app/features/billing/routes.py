@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.core.models import Order, Plan, PlanChange, User, utcnow
 from app.shared.http import flash, require_user
 from app.features.billing import service as services
-from app.features.payments import vnpay
+from app.features.payments import sandbox, vnpay
 
 router = APIRouter(prefix='/billing')
 IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
@@ -32,6 +32,8 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
         flash(request, "Cổng thanh toán VNPay chưa được cấu hình (VNPAY_TMN_CODE / VNPAY_HASH_SECRET).", "error")
         return RedirectResponse("/dashboard", status_code=303)
 
+    # Never wait for the gateway while holding the user's row lock.
+    rejected = sandbox.website_not_approved()
     user = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
     now = utcnow()
     changing = user.plan_id != plan.id and user.plan_expires_at and user.plan_expires_at > now
@@ -52,6 +54,10 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
     if pending:
         flash(request, "Đã có đơn chờ thanh toán trong 15 phút. Vui lòng kiểm tra đơn hàng.", "error")
         return RedirectResponse("/dashboard#orders", status_code=303)
+    if rejected:
+        flash(request, "VNPay Sandbox chưa phê duyệt website này (mã 71). "
+                       "Chưa tạo đơn hàng. Vui lòng thử lại sau khi website được duyệt.", "error")
+        return RedirectResponse("/dashboard#plans", status_code=303)
     order = Order(user_id=user.id, plan_id=plan.id, months=months,
                   amount_vnd=services.calc_amount(plan, months), txn_ref=secrets.token_hex(8).upper())
     if changing:

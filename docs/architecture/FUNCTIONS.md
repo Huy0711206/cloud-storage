@@ -34,7 +34,11 @@ Nextcloud bật 51 app trước thay đổi; danh sách chính xác lưu trong b
 
 CloudBox lấy giá từ DB. Gia hạn nối tiếp hạn cũ. Nâng gói ngay tính đủ giá và kết thúc thời gian còn lại khi thanh toán thành công. Có thể trả trước để chuyển lúc hết hạn hoặc xác nhận lại để kích hoạt sớm một lần, không thu thêm. Hạ gói trả phí được hẹn khi hết hạn. Hết hạn mà không có lịch chuyển thì về miễn phí. Tác vụ bảo trì chạy lúc khởi động và mỗi giờ, gửi nhắc hạn ở các mốc 7, 3 và 1 ngày khi có cấu hình email.
 
-Đăng ký đường dẫn HTTPS `/billing/vnpay/ipn` với VNPay. `/billing/vnpay/return` chỉ hiển thị kết quả. Đơn chờ chặn thanh toán mới trong 15 phút. Quản trị viên dùng QueryDR trên Sandbox để đối soát đơn chờ. Nếu mã website bị từ chối, kiểm tra phê duyệt với VNPay trước khi thử tiếp. Đơn có xung đột gói chuyển sang `review`. Kiểm tra lịch sử giao dịch trước khi xử lý thủ công.
+Đăng ký đường dẫn HTTPS `/billing/vnpay/ipn` với VNPay. `/billing/vnpay/return` chỉ hiển thị kết quả. Cả hai đường dẫn đều từ chối trường `vnp_*` bị lặp hoặc chữ ký sai. Quản trị viên có thể dùng QueryDR trên Sandbox để đối soát đơn chờ. Khi kiểm tra chữ ký, giữ nguyên số tiền khuyến mãi bằng 0. Chỉ xác nhận thanh toán khi mã website, đơn, số tiền, mã giao dịch và trạng thái đều hợp lệ. Đơn có xung đột gói chuyển sang `review`.
+
+Trước khi tạo đơn trên cổng thử nghiệm mặc định, CloudBox gửi yêu cầu HEAD có chữ ký với mã tham chiếu riêng, không kèm dữ liệu khách hàng. Mỗi tiến trình dùng lại kết quả trong cùng khoảng 60 giây. Khi chính VNPay Sandbox chuyển đến trang lỗi 71, CloudBox giải thích rằng website chưa được duyệt và không tạo đơn. Nếu hết thời gian chờ hoặc phản hồi không rõ, luồng thanh toán cũ tiếp tục. Bước kiểm tra này không xác nhận thanh toán. Đơn chờ hiện có vẫn chặn đơn mới trong 15 phút.
+
+Nếu kết quả bất thường, kiểm tra mã lỗi và lịch sử đơn trước khi thử lại. Để quay lui, dừng nhận đơn mới, đối chiếu các đơn chờ rồi khôi phục phiên bản ứng dụng tương thích trước thay đổi. Giữ nguyên dữ liệu đơn và cấu hình của website.
 
 ## Dung lượng và khôi phục
 
