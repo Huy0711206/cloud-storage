@@ -2,6 +2,11 @@
 
 CloudBox là website lưu trữ tệp, quản lý tài khoản và gói dịch vụ tại **https://cloudbox.rachiba.top**. Website hiện chạy trên **AWS Academy EC2**, không còn phục vụ từ laptop.
 
+## Chạy thử và xem dữ liệu
+
+1. [Chạy CloudBox từng bước trên Windows](docs/CHAY-CLOUDBOX.md) · Để chấm bài, chọn phần A. Có sẵn tài khoản mẫu, không cần AWS. Chọn phần B nếu cần lưu dữ liệu lâu dài bằng Docker.
+2. [Mở database và đối chiếu tệp](docs/XEM-DATABASE.md) · Chọn SQLite, Docker hoặc AWS. Có lệnh sao chép để xem tài khoản, gói, tệp và đơn hàng, cùng bài thực hành tìm tệp trên S3.
+
 ## Mở CloudBox
 
 1. Nếu phiên đang hoạt động, mở [CloudBox](https://cloudbox.rachiba.top). Không cần bật Docker Desktop trên PC.

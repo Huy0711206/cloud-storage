@@ -3,6 +3,8 @@ from ipaddress import ip_address
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from app.core.config import SANDBOX_HOSTS, settings
+from app.shared.receipt import Receipt
 from app.core.database import get_db
 from app.core.models import Order
 from app.shared import mailer as emailer
@@ -14,15 +16,14 @@ router = APIRouter(prefix='/billing')
 def _queue_receipt(background, order):
     # Resolve ORM relationships before the request session closes.
     scheduled = order.change and order.change.starts_at and not order.change.activated_at
-    if scheduled:
-        background.add_task(_send_receipt, order.id, emailer.send_mail, order.user.email,
-                            "CloudBox - Đã nhận thanh toán",
-                            f"Gói {order.plan.name} đã thanh toán {order.amount_vnd:,} VND. "
-                            f"Dự kiến kích hoạt từ {dt(order.change.starts_at)} trong {order.months} tháng.")
-    else:
-        background.add_task(_send_receipt, order.id, emailer.send_receipt, order.user.email,
-                            order.user.full_name, order.plan.name, order.months,
-                            order.amount_vnd, dt(order.user.plan_expires_at))
+    receipt = Receipt(
+        name=order.user.full_name, reference=order.txn_ref, plan=order.plan.name,
+        quota_gb=order.plan.quota_gb, months=order.months, amount=order.amount_vnd,
+        paid_at=dt(order.paid_at), scheduled=bool(scheduled),
+        effective_date=dt(order.change.starts_at if scheduled else order.user.plan_expires_at),
+        sandbox=settings.vnpay_pay_url in SANDBOX_HOSTS,
+    )
+    background.add_task(_send_receipt, order.id, emailer.send_receipt, order.user.email, receipt)
 
 
 def _send_receipt(order_id, deliver, *args):

@@ -8,6 +8,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
 from app.core.config import settings
+from app.shared.receipt import Receipt, render_receipt
 
 log = logging.getLogger("portal.email")
 
@@ -81,11 +82,13 @@ def send_password_reset(to: str, name: str, link: str) -> None:
               f"{link}\n\nLiên kết chỉ dùng một lần. Nếu bạn không yêu cầu, hãy bỏ qua.\nCloudBox")
 
 
-def send_receipt(to: str, name: str, plan_name: str, months: int, amount: int, expires: str) -> bool:
+def send_receipt(to: str, receipt: Receipt) -> bool:
+    text, html = render_receipt(receipt, settings.base_url)
+    subject = "CloudBox · Biên nhận thanh toán"
+    if receipt.sandbox:
+        subject += " (thử nghiệm)"
     try:
-        send_mail(to, "CloudBox - Xác nhận thanh toán",
-                  f"Xin chào {name},\n\nChúng tôi đã nhận thanh toán {amount:,} VND cho gói {plan_name} "
-                  f"({months} tháng).\nGói có hiệu lực đến {expires}.\n\nCloudBox".replace(",", "."))
+        send_mail(to, subject, text, html=html)
         return True
     except MailDeliveryError:
         # Receipt delivery must not roll back a confirmed payment or claim delivery.
