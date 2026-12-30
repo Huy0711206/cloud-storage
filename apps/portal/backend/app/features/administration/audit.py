@@ -30,6 +30,12 @@ def plan_state(db, user: User) -> dict:
 
 
 def _summary(action: str, values: dict) -> str:
+    if action == "order_review":
+        if values["status"] == "review":
+            return f"Chờ xử lý · Tài khoản #{values['user_id']}"
+        starts = values["starts_at"]
+        timing = f"Bắt đầu {dt(datetime.fromisoformat(starts))}" if starts else "Đã kích hoạt"
+        return f"{values['plan_code']} · {timing} · {values['reason']}"
     if action == "account_lock":
         return "Đang hoạt động" if values["is_active"] else "Đã khóa"
     if action == "plan_grant":
@@ -40,11 +46,16 @@ def _summary(action: str, values: dict) -> str:
 
 
 def audit_view(entry: AdminAuditEntry) -> dict:
-    if entry.action == "account_lock":
+    subject = "Tài khoản"
+    if entry.action == "order_review":
+        label = "Xử lý đơn đã thanh toán"
+        subject = "Đơn"
+    elif entry.action == "account_lock":
         label = "Mở khóa tài khoản" if entry.after["is_active"] else "Khóa tài khoản"
     else:
         label = {"plan_grant": "Cấp gói", "plan_price": "Đổi giá gói"}[entry.action]
-    subject = "Gói" if entry.action == "plan_price" else "Tài khoản"
+        if entry.action == "plan_price":
+            subject = "Gói"
     return {
         "id": entry.id,
         "created_at": entry.created_at.isoformat() + "Z",
