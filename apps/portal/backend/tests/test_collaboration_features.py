@@ -15,6 +15,8 @@ from app.features.storage.collaboration_routes import router
 from app.features.storage.team_version_routes import router as version_router
 from app.features.storage.collaboration_models import FileRequest,TeamMember
 from app.features.storage.native_models import FileNode,UploadSession
+from app.features.storage.migration_models import FileVersion
+from app.features.storage.native_service import blob_path, upload_path
 
 @pytest.fixture
 def env(tmp_path,monkeypatch):
@@ -175,6 +177,146 @@ def test_team_bytes_shared_quota_and_trash_restore(env):
     assert c.post(f'/api/teams/{tid}/files/{node}/restore').status_code==200
     c.headers['x-user']='1';assert c.get('/api/storage/usage').json()['used']==3
     assert c.get('/api/files/'+node+'/download').status_code==404
+
+def team_file(c, base, data, **options):
+    payload = {"name": "report.txt", "size": len(data), **options}
+    response = c.post(base + "/uploads", json=payload)
+    assert response.status_code == 201, response.text
+    upload = response.json()["id"]
+    url = f"{base}/uploads/{upload}"
+    assert c.put(url, content=data, headers={"Upload-Offset": "0"}).status_code == 200
+    result = c.post(url + "/complete")
+    assert result.status_code == 200, result.text
+    return result.json()["id"], upload
+
+
+def purge(c, base, node, **kwargs):
+    return c.request("DELETE", f"{base}/files/{node}", json={"confirm_id": node}, **kwargs)
+
+
+def test_team_purge_requires_owner_namespace_trash_and_confirmation(env):
+    c, _ = env
+    personal_id = folder(c)
+    assert c.post(f"/api/files/{personal_id}/trash").status_code == 200
+    t = team(c)
+    base = f"/api/teams/{t['id']}"
+    node, key = team_file(c, base, b"abc")
+    assert purge(c, base, node).status_code == 409
+    assert purge(c, base, t["root_id"]).status_code == 400
+    assert purge(c, base, personal_id).status_code == 404
+    join(c, t, 2)
+    assert c.post(f"{base}/files/{node}/trash").status_code == 200
+    assert purge(c, base, node).status_code == 403
+    c.headers["x-user"] = "1"
+    join(c, t, 3, "viewer")
+    assert purge(c, base, node).status_code == 403
+    c.headers["x-user"] = "8"
+    other = team(c)
+    assert purge(c, base, node).status_code == 404
+    assert purge(c, f"/api/teams/{other['id']}", node).status_code == 404
+    c.headers["x-user"] = "1"
+    assert purge(c, "/api", node).status_code == 404
+    assert purge(c, base, node, headers={"Origin": "https://other.invalid"}).status_code == 403
+    url = f"{base}/files/{node}"
+    assert c.delete(url).status_code == 422
+    assert c.request("DELETE", url, json={"confirm_id": personal_id}).status_code == 400
+    assert c.post(url + "/restore").status_code == 200
+    assert purge(c, base, node).status_code == 409
+    assert c.get(url + "/download").content == blob_path(key).read_bytes() == b"abc"
+    assert c.post(f"/api/files/{personal_id}/restore").status_code == 200
+    assert "purge" not in [row["action"] for row in c.get(base + "/activity").json()["items"]]
+
+
+def test_team_purge_releases_versions_upload_and_shared_usage_once(env):
+    c, factory = env
+    t = team(c)
+    base = f"/api/teams/{t['id']}"
+    join(c, t)
+    node, old = team_file(c, base, b"old")
+    _, current = team_file(c, base, b"updated", replace_node_id=node)
+    pending = c.post(base + "/uploads", json={
+        "name": "report.txt", "size": 5, "replace_node_id": node
+    }).json()["id"]
+    assert c.post(f"{base}/files/{node}/trash").status_code == 200
+    c.headers["x-user"] = "1"
+    usage = c.get("/api/storage/usage").json()
+    assert (usage["used"], usage["versions_used"], usage["reserved"]) == (10, 3, 5)
+    assert blob_path(old).exists() and blob_path(current).exists() and upload_path(pending).exists()
+    response = purge(c, base, node)
+    assert response.status_code == 200, response.text
+    assert response.json()["purged_count"] == 1
+    assert not response.json()["cleanup_pending"]
+    usage = c.get("/api/storage/usage").json()
+    assert usage == response.json()["usage"]
+    assert usage["used"] == usage["versions_used"] == usage["reserved"] == 0
+    assert not any(p.exists() for p in (blob_path(old), blob_path(current), upload_path(pending)))
+    with factory() as db:
+        assert db.get(FileNode, node) is None
+        assert db.query(FileVersion).filter_by(node_id=node).count() == 0
+        assert db.get(UploadSession, pending).state == "aborted"
+    assert purge(c, base, node).status_code == 404
+    assert c.post(f"{base}/files/{node}/restore").status_code == 404
+    events = c.get(base + "/activity").json()["items"]
+    assert [(e["actor"], e["name"]) for e in events if e["action"] == "purge"] == [("User 1", "report.txt")]
+
+
+def test_team_folder_purge_keeps_separately_trashed_files_recoverable(env):
+    c, _ = env
+    base = f"/api/teams/{team(c)['id']}"
+    parent = c.post(base + "/folders", json={"name": "Docs"}).json()["id"]
+    separate, key = team_file(c, base, b"keep", parent_id=parent)
+    assert c.post(f"{base}/files/{separate}/trash").status_code == 200
+    child, deleted = team_file(c, base, b"delete", parent_id=parent)
+    assert c.post(f"{base}/files/{parent}/trash").status_code == 200
+    assert purge(c, base, child).status_code == 409
+    response = purge(c, base, parent)
+    assert response.json()["purged_count"] == 2
+    assert response.json()["usage"]["used"] == 4
+    assert not blob_path(deleted).exists()
+    assert c.get(base + "/files?trash=true").json()["items"][0]["id"] == separate
+    assert c.post(f"{base}/files/{separate}/restore").status_code == 200
+    assert c.get(f"{base}/files/{separate}/download").content == blob_path(key).read_bytes() == b"keep"
+
+
+def test_team_purge_retries_cleanup_after_storage_error(env, monkeypatch):
+    from app.features.storage.blobs import LocalBlobStore
+    from app.features.storage.native_service import collect_garbage
+
+    c, factory = env
+    base = f"/api/teams/{team(c)['id']}"
+    node, key = team_file(c, base, b"retry")
+    assert c.post(f"{base}/files/{node}/trash").status_code == 200
+
+    def unavailable(self, key):
+        raise OSError("test storage temporarily unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalBlobStore, "delete", unavailable)
+        result = purge(c, base, node).json()
+        assert result["cleanup_pending"] and result["usage"]["used"] == 0
+        # A different outstanding cleanup must not mark an empty folder as pending.
+        folder_id = c.post(base + "/folders", json={"name": "Empty"}).json()["id"]
+        assert c.post(f"{base}/files/{folder_id}/trash").status_code == 200
+        assert purge(c, base, folder_id).json()["cleanup_pending"] is False
+    assert blob_path(key).exists()
+    assert c.get(base + "/files?trash=true").json()["items"] == []
+    with factory() as db:
+        assert collect_garbage(db) == 1
+    assert not blob_path(key).exists()
+
+
+def test_team_purge_rechecks_subscription_before_deletion(env):
+    c, factory = env
+    base = f"/api/teams/{team(c)['id']}"
+    node, key = team_file(c, base, b"keep")
+    assert c.post(f"{base}/files/{node}/trash").status_code == 200
+    with factory() as db:
+        db.get(User, 1).plan_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert purge(c, base, node).status_code == 403
+    assert c.get(base + "/files?trash=true").json()["items"][0]["id"] == node
+    assert blob_path(key).read_bytes() == b"keep"
+
 
 def test_request_upload_only_and_cross_tokens(env):
     c,_=env;row,token=request(c);_,other=request(c,folder(c,'other'));c.headers.pop('x-user')

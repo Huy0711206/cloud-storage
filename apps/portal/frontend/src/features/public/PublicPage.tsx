@@ -7,7 +7,7 @@ import {Notice, money, quota} from "@/shared/ui"
 import type {PageData, Plan} from "@/shared/types"
 
 import { LoginPage, RegisterPage, MessagePage, VerifyPage, ForgotPasswordPage, ResetPasswordPage } from "@/features/authentication/AuthPages"
-import {usePlanBenefits,benefitsFor,planDescription,PlanFeatureList,PlanComparison,PlanCapacityNotice} from "@/features/billing/benefits"
+import {usePlanBenefits,benefitsFor,planDescription,PlanFeatureList,PlanComparison} from "@/features/billing/benefits"
 import { StorageIllustration } from "@/shared/StorageIllustration"
 export function PublicPage({ data }: { data: PageData }) {
   if (data.page === "login") return <LoginPage data={data} />
@@ -73,7 +73,7 @@ function HomePage({ data }: { data: PageData }) {
         ) : (
           <Notice title="Chưa có gói dịch vụ">Bảng giá hiện chưa được cập nhật. Vui lòng quay lại sau.</Notice>
         )}
-        <PlanCapacityNotice/><PlanComparison plans={data.plans} benefits={benefits}/>
+        <PlanComparison plans={data.plans} benefits={benefits}/>
         <p className="pricing-footnote">Mua 12 tháng, thanh toán 10 tháng. Đăng ký tài khoản miễn phí trước khi nâng cấp.</p>
       </section>
 

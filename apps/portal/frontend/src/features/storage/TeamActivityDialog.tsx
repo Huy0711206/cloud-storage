@@ -9,7 +9,7 @@ type Feed = {items: Entry[]; next_before: number|null}
 const labels: Record<string, string> = {
   folder: "đã tạo thư mục", rename: "đã đổi tên thành", move: "đã di chuyển",
   upload: "đã tải lên", replace: "đã cập nhật", restore: "đã khôi phục",
-  trash: "đã chuyển vào thùng rác", restore_version: "đã khôi phục phiên bản của",
+  trash: "đã chuyển vào thùng rác", purge: "đã xóa vĩnh viễn", restore_version: "đã khôi phục phiên bản của",
 }
 const dateTime = new Intl.DateTimeFormat("vi-VN", {dateStyle:"short",timeStyle:"short"})
 

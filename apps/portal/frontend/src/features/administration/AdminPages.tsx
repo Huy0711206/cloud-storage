@@ -368,6 +368,54 @@ function GrantPlanDialog({ user, plans }: { user: User; plans: Plan[] }) {
   )
 }
 
+function ResolveOrderDialog({ order }: { order: Order }) {
+  const [reason, setReason] = useState("")
+  const [confirmed, setConfirmed] = useState(false)
+  const expiry = order.user?.plan_expires_at
+  const valid = reason.trim().replace(/\s+/g, " ").length >= 5
+  return (
+    <Dialog onOpenChange={() => { setReason(""); setConfirmed(false) }}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="mt-2">Xử lý đơn</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Xử lý đơn đã thanh toán</DialogTitle>
+          <DialogDescription>Đối chiếu mã giao dịch và số tiền với VNPay trước khi xác nhận.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1 rounded-lg border p-4 text-sm [overflow-wrap:anywhere]">
+          <strong>{order.plan.name} · {order.months} tháng · {money(order.amount_vnd)}</strong>
+          <span>{order.user?.email}</span>
+          <span>Đơn {order.txn_ref}</span>
+          <span>Giao dịch VNPay {order.gateway_txn_no || "—"}</span>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {expiry && Date.parse(expiry) > Date.now()
+            ? `Giữ gói ${order.user?.plan?.name ?? "hiện tại"} đến ${date(expiry)}. Gói đã mua sẽ bắt đầu khi gói hiện tại hết hạn.`
+            : "Gói đã mua sẽ được kích hoạt ngay."} Không thu thêm tiền.
+        </p>
+        <Form method="post" action={`/admin/orders/${order.id}/resolve`} className="grid gap-4">
+          <Field>
+            <FieldLabel htmlFor={`reason-${order.id}`}>Lý do xử lý</FieldLabel>
+            <Input id={`reason-${order.id}`} name="reason" required minLength={5} maxLength={250}
+              value={reason} onChange={event => setReason(event.target.value)} />
+            <FieldDescription>Nhập từ 5 đến 250 ký tự. Lý do được lưu trong nhật ký quản trị.</FieldDescription>
+          </Field>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" required name="confirm" value="resolve-1" className="mt-1"
+              checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+            Tôi đã đối chiếu giao dịch thành công trên VNPay.
+          </label>
+          <DialogFooter>
+            <DialogClose asChild><Button type="button" variant="outline">Hủy</Button></DialogClose>
+            <Button type="submit" disabled={!confirmed || !valid}>Xác nhận xử lý</Button>
+          </DialogFooter>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function OrderTable({ orders, compact = false }: { orders: Order[]; compact?: boolean }) {
   return (
     <Table>
@@ -395,6 +443,8 @@ function OrderTable({ orders, compact = false }: { orders: Order[]; compact?: bo
             <TableCell className="whitespace-nowrap">{order.plan?.name ?? "—"}<span className="ml-1 text-muted-foreground">· {order.months} tháng</span></TableCell>
             <TableCell className="whitespace-nowrap font-medium tabular-nums">{money(order.amount_vnd)}</TableCell>
             <TableCell><PaymentStatus order={order} details={!compact} />
+              {!compact && order.status === "review" && <ResolveOrderDialog order={order} />}
+              {!compact && order.scheduled_at && <p className="mt-1 text-xs text-muted-foreground">Kích hoạt {date(order.scheduled_at)}</p>}
               {!compact && order.status==="pending" && <Form method="post" action={"/billing/vnpay/reconcile/"+order.id}>
                 <Button type="submit" variant="outline" size="sm">Đối soát VNPay</Button>
               </Form>}
@@ -419,7 +469,7 @@ function OrdersPage({ data }: { data: PageData }) {
             <CardTitle>Lịch sử giao dịch</CardTitle>
             <Badge variant="secondary">{data.orders.length} đơn hàng</Badge>
           </div>
-          <CardDescription>Hiển thị tối đa 200 đơn hàng mới nhất.</CardDescription>
+          <CardDescription>Hiển thị tối đa 200 đơn hàng. Đơn cần đối soát được xếp trước.</CardDescription>
         </CardHeader>
         <CardContent>
           {data.orders.length ? <OrderTable orders={data.orders} /> : <EmptyState title="Chưa có đơn hàng" description="Đơn được tạo khi người dùng chuyển đến bước thanh toán một gói dịch vụ." />}

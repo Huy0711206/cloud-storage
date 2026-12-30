@@ -29,12 +29,15 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
         flash(request, "Gói hoặc thời hạn không hợp lệ.", "error")
         return RedirectResponse("/dashboard", status_code=303)
     if not settings.vnpay_tmn_code or not settings.vnpay_hash_secret:
-        flash(request, "Cổng thanh toán VNPay chưa được cấu hình (VNPAY_TMN_CODE / VNPAY_HASH_SECRET).", "error")
+        flash(request, "Thanh toán qua VNPay hiện chưa khả dụng. Vui lòng thử lại sau.", "error")
         return RedirectResponse("/dashboard", status_code=303)
 
     # Never wait for the gateway while holding the user's row lock.
     problem = sandbox.checkout_problem()
     user = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
+    if db.query(Order.id).filter_by(user_id=user.id, status="review").first():
+        flash(request, "Đã ghi nhận thanh toán. Vui lòng chờ xử lý đơn hàng, không thanh toán lại.", "info")
+        return RedirectResponse("/dashboard#orders", status_code=303)
     now = utcnow()
     changing = user.plan_id != plan.id and user.plan_expires_at and user.plan_expires_at > now
     if changing:
@@ -56,11 +59,11 @@ def checkout(request: Request, plan_code: str = Form(...), months: int = Form(..
     if pending or problem:
         messages = []
         if problem == "rejected":
-            messages.append("VNPay Sandbox chưa phê duyệt website này (mã 71).")
+            messages.append("VNPay chưa phê duyệt website này (mã 71).")
         elif problem == "signature":
-            messages.append("VNPay Sandbox không xác nhận được chữ ký (mã 70). Vui lòng báo quản trị viên.")
+            messages.append("VNPay không xác nhận được chữ ký (mã 70). Vui lòng báo quản trị viên.")
         elif problem:
-            messages.append("CloudBox chưa kết nối được với VNPay Sandbox. Vui lòng thử lại sau ít phút.")
+            messages.append("CloudBox chưa kết nối được với VNPay. Vui lòng thử lại sau ít phút.")
         if pending:
             expires = (pending.created_at + window).replace(tzinfo=timezone.utc).astimezone(vnpay.VN_TZ)
             messages.append(f"Đơn đang chờ có hạn thanh toán đến {expires:%H:%M:%S ngày %d/%m/%Y} (giờ Việt Nam).")

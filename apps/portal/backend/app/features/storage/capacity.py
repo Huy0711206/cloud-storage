@@ -21,8 +21,7 @@ def pool_usage(db):
     reserved = int(pending.with_entities(func.coalesce(func.sum(UploadSession.size), 0)).scalar())
     limit = pool_limit()
     return {"pool_limit_bytes": limit, "used_bytes": current + history, "reserved_bytes": reserved,
-            "available_bytes": max(0, limit-current-history-reserved) if limit else None,
-            "warning": "Hạ tầng thử nghiệm dùng ngân sách lưu trữ chung; hạn mức gói không phải dung lượng ổ đĩa đã cấp riêng." if limit else None}
+            "available_bytes": max(0, limit-current-history-reserved) if limit else None}
 
 
 def ensure_storage_capacity(db, new_bytes, *, storage_copy=False):
@@ -32,7 +31,7 @@ def ensure_storage_capacity(db, new_bytes, *, storage_copy=False):
         db.execute(text("SELECT pg_advisory_xact_lock(63891624072)"))
     budget = pool_usage(db)
     if budget["pool_limit_bytes"] and budget["used_bytes"] + budget["reserved_bytes"] + new_bytes > budget["pool_limit_bytes"]:
-        raise StorageError(507, "Kho CloudBox thử nghiệm đã hết ngân sách lưu trữ chung. Tệp hiện có vẫn được giữ; hãy liên hệ quản trị viên.")
+        raise StorageError(507, "CloudBox không đủ dung lượng để lưu tệp này. Hãy thử tệp nhỏ hơn hoặc liên hệ quản trị viên.")
     if (storage_copy or os.getenv("CLOUDBOX_MULTIPART") == "1") and os.environ.get("STORAGE_BACKEND") == "s3":
         # Restoring a revision in S3 copies content within the bucket, with no staging.
         return

@@ -53,11 +53,20 @@ Nếu gặp [lỗi 71 khi chọn gói](../architecture/FUNCTIONS.md#thanh-toán-
 
 Cổng mặc định dùng tên miền `sandbox.vnpaytest.vn`. Luôn lấy đúng bộ mã website, khóa ký và URL từ cùng tài khoản thử nghiệm. Đăng ký IPN tại `/billing/vnpay/ipn` trên tên miền công khai của CloudBox và kiểm tra `BASE_URL`. Khi chuyển từ cổng cũ, tạm ngừng tạo đơn rồi đối chiếu ID lớn nhất trong bảng đơn hàng. Chỉ khi có đơn cũ mới đặt đồng thời `VNPAY_PREVIOUS_TMN_CODE`, `VNPAY_PREVIOUS_HASH_SECRET` và `VNPAY_PREVIOUS_LAST_ORDER_ID`. Không chép giá trị của máy chủ sang máy phát triển.
 
+### Kiểm tra đơn cần đối soát và biên nhận
+
+1. Dùng SQLite tạm và phản hồi có chữ ký giả trong `tests/test_native_business.py`. Tái hiện việc tạo đơn Cơ bản, cấp Tiêu chuẩn trước IPN, rồi xác nhận thanh toán. Return chỉ hiển thị kết quả. Đơn `review` giữ thời điểm thanh toán và mã giao dịch, chặn mua trùng và chưa gửi biên nhận.
+2. Trong **Quản trị → Đơn hàng**, so khớp mã đơn, giao dịch, khách hàng và số tiền với cổng trước khi chọn **Xử lý đơn**. Nhập lý do, xác nhận rồi kiểm tra **Nhật ký quản trị**. Nếu có sai lệch, giữ đơn để điều tra. Đơn `pending` dùng **Đối soát VNPay**, không dùng thao tác này.
+3. Kiểm tra kỳ gói trên **Gói dịch vụ**. Giữ nguyên gói trả phí còn hạn và lên lịch sau kỳ đó. Cấp ngay nếu đang dùng miễn phí hoặc đã hết hạn. Không ghi đè lịch khác. Thử lại cùng IPN và thao tác quản trị phải giữ nguyên đơn, kỳ gói và số lần ghi nhật ký.
+4. Chạy `tests/test_receipt.py` với thư giả. Thử lỗi gửi thư, tiến trình dừng trước khi gửi, khóa tài khoản và phục hồi thành công. Mỗi đơn đã chốt mới có một bản ghi `receipt_deliveries`. Lần đầu gửi nền, các lần sau do tác vụ bảo trì mỗi giờ xử lý khi đến hạn, tối đa ba lần tính cả lần đầu. Thư được máy chủ SMTP chấp nhận chưa chứng minh thư đến hộp thư. Nếu tiến trình dừng sau khi SMTP nhận thư nhưng trước khi lưu kết quả thì có thể có thư trùng. Gửi lại thư không chạy lại nghiệp vụ thanh toán.
+
+**Trước khi đưa bản mới vào sử dụng** cần kiểm tra trên PostgreSQL tạm và tạo bảng mới một lần bằng tiến trình khởi động đã kiểm soát trước khi các máy cùng phục vụ. Không phát lại đơn cũ. Kiểm tra đơn đã thu tiền nhưng còn `review`, bản ghi chưa gửi mà hết lượt và các lỗi `Receipt delivery`. Khi cần quay lui, dừng nhận đơn mới và giữ dữ liệu. Bản dùng để quay lui phải đọc được nhật ký `order_review`, lịch kích hoạt và hàng đợi thư. Không hạ thẳng về bản chưa biết loại nhật ký này.
+
 ## Trình diễn thanh toán khi mất mạng
 
 Sau khi đã cài môi trường kiểm thử và biên dịch giao diện bằng `pnpm --dir apps/portal/frontend build`, mở [demo-thanh-toan.cmd](../../demo-thanh-toan.cmd) trên Windows. Trên hệ khác, dùng Python trong môi trường kiểm thử để chạy `python -B -I scripts/development/payment_demo.py`. Giữ cửa sổ lệnh mở trong lúc trình diễn.
 
-1. Bấm **Bắt đầu với 5 GB**, chọn gói **Cơ bản** một tháng, kiểm tra giá 39.000 đồng rồi chọn **Mô phỏng thanh toán**.
+1. Bấm **Bắt đầu với 5 GB**, chọn gói **Cơ bản** một tháng, kiểm tra giá 39.000 đồng rồi chọn **Tiếp tục**.
 2. Chọn **Chờ xác nhận từ cổng** và xem gói vẫn là 5 GB. Mở **Đơn đang chờ**, chọn **Thanh toán thành công** rồi xem gói tăng lên 100 GB và đơn được ghi nhận một lần.
 3. Dùng **Bắt đầu lại** để thử tình huống hủy. Bấm **Kết thúc** để dừng máy chủ và dọn dữ liệu tạm.
 

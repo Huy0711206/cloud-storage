@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session, contains_eager
 from app.core.database import get_db
 from app.core.models import Order, Plan, User, utcnow
-from app.shared.http import flash, render, require_admin
+from app.shared.csrf import token_matches
+from app.shared.http import dt, flash, render, require_admin
 from app.features.billing import service as services
 from app.features.billing.entitlements import effective_plan
 from app.features.storage import service as storage_services
@@ -126,8 +127,48 @@ def sync_user(request: Request, user_id: int, db: Session = Depends(get_db), adm
 
 @router.get("/orders")
 def orders(request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    rows = db.query(Order).order_by(Order.id.desc()).limit(200).all()
+    rows = db.query(Order).order_by((Order.status == "review").desc(), Order.id.desc()).limit(200).all()
     return render(request, "admin_orders.html", admin, orders=rows)
+
+
+@router.post("/orders/{order_id}/resolve")
+def resolve_order(request: Request, order_id: int, background: BackgroundTasks,
+                  confirm: str = Form(""), reason: str = Form(""), csrf_token: str = Form(""),
+                  db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if not token_matches(request, csrf_token):
+        raise HTTPException(status_code=403, detail="Phiên biểu mẫu không hợp lệ. Hãy mở lại trang đơn hàng.")
+    reason = " ".join(reason.split())
+    if confirm != "resolve-1" or not 5 <= len(reason) <= 250:
+        flash(request, "Vui lòng xác nhận và ghi lý do xử lý từ 5 đến 250 ký tự.", "error")
+        return _back("/admin/orders")
+
+    # Same lock order as IPN/QueryDR. Never accept a payment result or plan from this form.
+    order = db.query(Order).filter_by(id=order_id, status="review").with_for_update().one_or_none()
+    if not order:
+        flash(request, "Đơn không còn chờ xử lý.", "info")
+        return _back("/admin/orders")
+    user = _locked_user(db, order.user_id)
+    if not user:
+        flash(request, "Không tìm thấy tài khoản của đơn hàng.", "error")
+        return _back("/admin/orders")
+
+    before = {"status": order.status, "user_id": user.id, **plan_state(db, user)}
+    if order.change and order.change.starts_at:
+        before["starts_at"] = order.change.starts_at.isoformat()
+    error = services.resolve_review(db, user, order)
+    if error:
+        flash(request, error, "error")
+        return _back("/admin/orders")
+    starts = order.change.starts_at if order.change and not order.change.activated_at else None
+    after = {"status": order.status, "plan_code": order.plan.code, "reason": reason,
+             "starts_at": starts.isoformat() if starts else None}
+    db.add(AdminAuditEntry(actor_id=admin.id, action="order_review", subject_id=order.id,
+                           before=before, after=after))
+    db.commit()
+    services.queue_receipt(background, db, order)
+    message = f"Gói {order.plan.name} sẽ bắt đầu từ {dt(starts)}." if starts else f"Đã kích hoạt gói {order.plan.name}."
+    flash(request, message, "ok")
+    return _back("/admin/orders")
 
 
 @router.get("/plans")

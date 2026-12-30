@@ -316,8 +316,13 @@ def collect_garbage(db: Session, limit: int = 100) -> int:
 
 def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_id: str | None = None, expired_only=False):
     if confirm_id!=node_id:raise StorageError(400,"Vui lòng xác nhận đúng mục cần xóa vĩnh viễn.")
-    from .access import scope_guard, scoped_node, scoped_parent
+    from .access import scope_guard, scoped_node
+    from .team_activity import record_activity
+    from .version_models import ReplacementUpload
+    actor = user
     with scope_guard(db,user,team_id=team_id,write=True) as (user,team,_):
+        if team and actor.id != team.owner_id:
+            raise StorageError(403, "Chỉ chủ nhóm được xóa vĩnh viễn.")
         root=scoped_node(db,user,team,node_id,True,mutable=True)
         if not root.deleted_at or root.trash_root_id!=root.id:raise StorageError(409,"Chỉ có thể xóa vĩnh viễn mục gốc trong thùng rác.")
         if expired_only:
@@ -326,19 +331,38 @@ def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_i
                     or entry.moved_at != root.deleted_at or entry.restore_until > utcnow()):
                 return
         nodes=descendants(db,root,True)
-        ids=[n.id for n in nodes]
+        if team and root.is_folder:
+            # A child trashed earlier is a separate entry, outside this confirmation.
+            selected = {n.id for n in nodes if n.trash_root_id == root.id and n.deleted_at}
+            for child in nodes:
+                if child.parent_id in selected and child.id not in selected:
+                    if not child.deleted_at or child.trash_root_id != child.id:
+                        raise StorageError(409, "Nội dung thư mục đã thay đổi. Hãy tải lại thùng rác.")
+                    child.parent_id = team.root_id
+            nodes = [n for n in nodes if n.id in selected]
+        ids={n.id for n in nodes}
         if root.is_folder and db.query(QuotaTrash).filter(QuotaTrash.node_id.in_(ids)).first():
             raise StorageError(409, "Hãy xử lý tệp đang được giữ để khôi phục trước khi xóa thư mục.")
         keys={n.blob_key for n in nodes if n.blob_key}
         versions=db.query(FileVersion).filter(FileVersion.owner_id==user.id,FileVersion.node_id.in_(ids)).all()
         keys.update(v.blob_key for v in versions if v.blob_key)
-        uploads=db.query(UploadSession).filter(UploadSession.owner_id==user.id,UploadSession.parent_id.in_(ids)).with_for_update().all()
+        # Replacing one file reserves space even if its parent folder survives.
+        replacements = db.query(ReplacementUpload.upload_id).filter(ReplacementUpload.node_id.in_(ids))
+        uploads = db.query(UploadSession).filter(
+            UploadSession.owner_id == user.id,
+            UploadSession.parent_id.in_(ids) |
+            ((UploadSession.state == "pending") & UploadSession.id.in_(replacements)),
+        ).with_for_update().all()
+        cleanup_keys = set(keys)
         for upload in uploads:
             if upload.state=="pending":
+                cleanup_keys.add(upload.id)
                 upload.state="aborted"
                 db.add(StorageGarbage(kind="upload",object_key=upload.id))
                 db.add(StorageGarbage(kind="blob",object_key=upload.id))
-            upload.parent_id=None
+            if upload.parent_id in ids:
+                upload.parent_id=None
+        record_activity(db, team, actor, "purge", root)
         db.flush()
         db.query(QuotaTrash).filter(QuotaTrash.owner_id == user.id, QuotaTrash.node_id.in_(ids)).delete(synchronize_session=False)
         db.query(FileShare).filter(FileShare.owner_id==user.id,FileShare.node_id.in_(ids)).delete(synchronize_session=False)
@@ -349,8 +373,8 @@ def purge_node(db: Session, user: User, node_id: str, confirm_id: str, *, team_i
         for key in keys:db.add(StorageGarbage(kind="blob",object_key=key))
         db.commit()
     collect_garbage(db,max(100,len(keys)+len(uploads)*2))
-    remaining=db.query(StorageGarbage).count()
-    return {"ok":True,"purged_count":len(ids),"cleanup_pending":remaining>0,"usage":quota_usage(db,user)}
+    pending = db.query(StorageGarbage.id).filter(StorageGarbage.object_key.in_(cleanup_keys)).first()
+    return {"ok":True,"purged_count":len(ids),"cleanup_pending":pending is not None,"usage":quota_usage(db,user)}
 
 
 def expire_uploads(db: Session, owner_id: int | None = None) -> int:

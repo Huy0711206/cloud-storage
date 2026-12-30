@@ -50,7 +50,7 @@ export function GoogleLogin({data}:{data:PageData}){
  },[client,nonce])
  if(!client&&!data.google_preview)return null
  return <div className="google-login">
-  {client?<div ref={host} hidden={!!pending||busy}/>:<><Button type="button" variant="outline" disabled>Tiếp tục với Google</Button><small>Bản thử đang chờ cấu hình Google Client ID.</small></>}
+  {client?<div ref={host} hidden={!!pending||busy}/>:<><Button type="button" variant="outline" disabled>Tiếp tục với Google</Button><small>Đăng nhập bằng Google hiện chưa khả dụng.</small></>}
   {busy&&<p role="status">Đang xác nhận…</p>}
   {error&&<p role="alert">{error}</p>}
   {pending&&<form onSubmit={e=>{e.preventDefault();void submit(pending,String(new FormData(e.currentTarget).get("password")))}}>

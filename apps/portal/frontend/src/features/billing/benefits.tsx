@@ -1,11 +1,10 @@
 import {useEffect,useState} from "react"
 import {Check} from "lucide-react"
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from "@/components/ui/table"
-import {Notice,bytes} from "@/shared/ui"
 import type {Plan} from "@/shared/types"
 
 interface PlanBenefits {code:string;versions?:boolean;version_days:number;expiring_links:boolean;password_links:boolean;file_requests:boolean;team_space:boolean;share_stats:boolean;team_members:number}
-interface BenefitsResponse {plans:Record<string,PlanBenefits>;current:PlanBenefits|null;deployment?:{trial:boolean;storage_pool_limit_bytes:number}}
+interface BenefitsResponse {plans:Record<string,PlanBenefits>;current:PlanBenefits|null}
 const empty:PlanBenefits={code:"free",version_days:0,expiring_links:false,password_links:false,file_requests:false,team_space:false,share_stats:false,team_members:0}
 let pending:Promise<BenefitsResponse>|null=null
 export function usePlanBenefits(){
@@ -44,5 +43,3 @@ export function PlanComparison({plans,benefits}:{plans:Plan[];benefits:Record<st
  ]
  return <section className="plan-comparison" aria-label="So sánh quyền lợi các gói"><h3>So sánh quyền lợi</h3><p>Mọi gói đều có quản lý thư mục, truy cập qua trình duyệt, thùng rác và chia sẻ liên kết. Bảo mật tài khoản được áp dụng cho tất cả các gói.</p>{Object.keys(benefits).length>0&&<Table><TableHeader><TableRow><TableHead>Quyền lợi</TableHead>{plans.map(plan=><TableHead key={plan.id}>{plan.name}</TableHead>)}</TableRow></TableHeader><TableBody>{rows.map(([label,get])=><TableRow key={label}><TableCell>{label}</TableCell>{plans.map(plan=><TableCell key={plan.id}>{get(benefitsFor(benefits,plan.code))}</TableCell>)}</TableRow>)}</TableBody></Table>}<p>Thùng rác và phiên bản được lưu vẫn tính vào dung lượng. Lịch sử phiên bản giúp quay lại bản trước; không thay thế bản sao lưu khi hỏng ổ đĩa. Quyền lợi giống nhau ở kỳ 1, 3 và 12 tháng.</p>{Object.values(benefits).some(value=>value.team_space)&&<p>Dung lượng gói Cao cấp là tổng dung lượng dùng chung của chủ gói và nhóm, không phải dung lượng riêng cho mỗi thành viên.</p>}</section>
 }
-
-export function PlanCapacityNotice(){const info=usePlanBenefits();return info.deployment?.trial?<Notice title="CloudBox đang trong giai đoạn thử nghiệm">Toàn hệ thống hiện dùng chung {bytes(info.deployment?.storage_pool_limit_bytes??0)} dung lượng thử nghiệm. Dung lượng ghi trên gói là hạn mức tài khoản; khả năng tải thêm còn phụ thuộc dung lượng máy chủ đang có. Hệ thống sẽ báo rõ khi không còn đủ chỗ.</Notice>:null}

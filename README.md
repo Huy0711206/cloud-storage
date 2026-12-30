@@ -40,6 +40,10 @@ Xem [sơ đồ, xử lý sự cố và phát hành](infrastructure/aws/OPERATION
 
 Kỳ 12 tháng thanh toán 10 tháng. Các giá trị hiển thị GB/TB dùng hệ số 1024 như hiện tại. **Toàn hệ thống vẫn dùng chung pool thử nghiệm 20 GiB**; quota 2 TB không có nghĩa máy chủ có sẵn ổ 2 TB. Giá/quota thực tế do database quản lý.
 
+### Đơn đã thanh toán cần đối soát
+
+Khi đã nhận xác nhận thành công từ VNPay nhưng gói đang dùng đã thay đổi, CloudBox giữ đơn ở trạng thái **Cần đối soát** và tạm chặn mua thêm. Người mua mở **Đơn hàng** để theo dõi, không thanh toán lại. Quản trị viên đối chiếu mã đơn, giao dịch và số tiền, sau đó chọn **Đơn hàng → Xử lý đơn** và ghi lý do. Nếu còn gói trả phí, kỳ đã mua sẽ bắt đầu khi kỳ hiện tại kết thúc. Nếu có lịch khác, phải chờ lịch đó được kích hoạt trước khi xử lý tiếp. Xem [quy trình kiểm tra](docs/development/DEVELOPMENT.md#kiểm-tra-đơn-cần-đối-soát-và-biên-nhận).
+
 ## Mã nguồn, kiểm thử và tài liệu
 
 - `apps/portal/frontend`: React/TypeScript; entry `src/main.tsx`.
@@ -79,7 +83,7 @@ Giá và quota hiện hành lấy từ bảng `plans`, không từ ảnh cũ. K�
 
 Theo yêu cầu mới nhất của chủ dự án ngày 09/11/2026, khôi phục hạn mức cho cả tài khoản cũ: Miễn phí **5 GB**, Cơ bản **100 GB**, Tiêu chuẩn **500 GB**, Cao cấp **2 TB**. Đây là hạn mức mô phỏng; toàn hệ thống vẫn có hạn mức dùng chung 20 GiB để kiểm soát dung lượng và chi phí. Giữ giá tháng 0 / 39.000 / 89.000 / 199.000đ và kỳ 12 tháng thanh toán 10 tháng. Số GB hiển thị dùng hệ số 1024 như trước.
 
-Compose đặt `STORAGE_POOL_LIMIT_BYTES=21474836480` (20 GiB cho toàn hệ thống). Ngân sách chung tính tệp, thùng rác, nội dung phiên bản và kích thước đang giữ chỗ. Đây không phải dung lượng riêng cho từng tài khoản. Hết ngân sách hoặc gần đầy filesystem sẽ chặn dữ liệu mới, không xóa dữ liệu cũ. Quản trị xem ngân sách ở Tổng quan quản trị.
+Compose đặt `STORAGE_POOL_LIMIT_BYTES=21474836480` (20 GiB cho toàn hệ thống). Ngân sách chung tính tệp, thùng rác, nội dung phiên bản và kích thước đang giữ chỗ. Đây không phải dung lượng riêng cho từng tài khoản. Hết ngân sách hoặc gần đầy filesystem sẽ chặn dữ liệu mới, không xóa dữ liệu cũ. Quản trị viên xem số liệu trong **Tổng quan quản trị → Dung lượng toàn hệ thống**.
 
 
 | Gói | Quyền lợi bổ sung |
@@ -98,6 +102,7 @@ Quyền lợi được kiểm tra tại API theo gói và hạn dùng thực t�
 - **Chia sẻ**: đặt hạn dùng với Cơ bản trở lên, đặt mật khẩu với Tiêu chuẩn trở lên. Mật khẩu băm scrypt; nhập sai bị giới hạn; cả trang xem và download đều kiểm tra quyền. Phiên mở khóa tồn tại một giờ cho đúng liên kết.
 - **Yêu cầu nhận tệp**: chọn thư mục, hạn 1–30 ngày, tối đa 2 GiB/tệp, 10 GiB/yêu cầu, 20 lượt khởi tạo/giờ và 200 lượt/yêu cầu. Đây là trần kỹ thuật; quota tài khoản và ngân sách chung vẫn ưu tiên. Người gửi không có API liệt kê/đọc dữ liệu kho. Tên trùng báo lỗi, không ghi đè. Chỉ xem được liên kết lúc tạo, hãy sao chép trước khi rời trang.
 - **Không gian nhóm**: mỗi chủ gói Cao cấp có một kho nhóm riêng. Mời tài khoản CloudBox đã xác minh; người được mời phải chấp nhận. Vai trò chủ/được chỉnh sửa/chỉ xem. Tối đa 5 người bao gồm chủ và lời mời còn hiệu lực; lời mời hết hạn sau 7 ngày. Chủ xóa thành viên để chấm dứt quyền truy cập; tệp họ đã gửi được giữ trong nhóm. Không chuyển quyền sở hữu tự động. Thư mục nhóm bị ẩn khỏi các API kho cá nhân.
+- **Thùng rác nhóm** vẫn tính vào dung lượng. Chủ nhóm còn quyền Cao cấp có thể chọn **Xóa vĩnh viễn** và xác nhận đúng mục. Hành động này xóa cả phiên bản và nội dung thuộc mục đó. Tệp đã được chuyển vào thùng rác riêng trước thư mục cha vẫn có thể khôi phục riêng. Nếu cần giải phóng dung lượng, hãy dọn trước khi hạ gói.
 - Tổng 2 TB của chủ gói dùng chung cho kho cá nhân, kho nhóm, phiên bản và thùng rác; không tạo thêm 2 TB hay nhân theo thành viên. Thành viên chỉ dùng API nhóm, không vào kho cá nhân chủ gói.
 - Thống kê là lượt mở trang và yêu cầu tải đã được chấp nhận trong thời gian chủ liên kết có quyền lợi Cao cấp; không phải số người riêng biệt hay xác nhận tải xong. Không lưu IP/danh tính người xem trong bảng thống kê.
 

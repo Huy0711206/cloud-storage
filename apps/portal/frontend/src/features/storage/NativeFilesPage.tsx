@@ -368,7 +368,7 @@ export function NativeFilesPage({data:_data,mode="storage"}:{data:PageData;mode?
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Đã chọn {localSelection.length} tệp</DialogTitle>
-          <DialogDescription>Đây là bản mẫu. Tệp chỉ được chọn trên thiết bị của bạn và chưa được gửi lên CloudBox.</DialogDescription>
+          <DialogDescription>Tệp chỉ được chọn trên thiết bị của bạn và chưa được gửi lên CloudBox.</DialogDescription>
         </DialogHeader>
         <ul className="max-h-56 overflow-y-auto divide-y">
           {localSelection.map(({name,size},index)=><li key={index} className="flex items-center gap-3 py-3 text-sm">

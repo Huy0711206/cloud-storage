@@ -53,7 +53,7 @@ def business(tmp_path, monkeypatch, sandbox_head):
     monkeypatch.setattr(settings,"vnpay_pay_url","https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
     monkeypatch.setenv("STORAGE_ROOT",str(tmp_path/"blobs"))
     receipts=[]
-    monkeypatch.setattr(mailer,"send_receipt",lambda *args: receipts.append(args))
+    monkeypatch.setattr(mailer,"send_receipt",lambda *args: receipts.append(args) or True)
     original_send=httpx.Client.send
     def local_send(client,request,*args,**kwargs):
         if request.url.host != "testserver":
@@ -214,7 +214,7 @@ def test_uncertain_sandbox_cannot_reserve_an_order(business, sandbox_head, failu
     response = client.post("/billing/checkout", data={"plan_code": "basic", "months": 1})
     assert response.headers["location"] == "/dashboard#plans"
     page = client.get("/dashboard").text
-    assert "VNPay Sandbox" in page and "Chưa tạo đơn" in page and "mã 71" not in page
+    assert "VNPay" in page and "VNPay Sandbox" not in page and "Chưa tạo đơn" in page and "mã 71" not in page
     assert order(sessions) is None and not receipts
 
 
@@ -371,6 +371,153 @@ def test_signed_payment_applies_plan_once_without_nextcloud(business):
         assert db.query(User).filter_by(email=USER_EMAIL).one().plan_expires_at==expiry
         assert db.query(Order).count()==1
     assert len(receipts)==1
+
+
+def _review_form(client):
+    import base64, json
+
+    assert client.get("/admin/orders").status_code == 200
+    csrf = json.loads(base64.b64decode(client.cookies["session"].split(".")[0]))["_csrf"]
+    return {"csrf_token": csrf, "confirm": "resolve-1", "reason": "Đã đối chiếu lịch kích hoạt"}
+
+
+@pytest.fixture
+def reviewed_order(business):
+    client, sessions, receipts = business
+    login(client)
+    client.post("/billing/checkout", data={"plan_code": "basic", "months": 3})
+    row = order(sessions)
+    login(client, ADMIN_EMAIL)
+    grant = client.post(f"/admin/users/{row.user_id}/grant", data={"plan_code": "standard", "months": 1})
+    assert grant.status_code == 303
+    assert client.get("/billing/vnpay/ipn", params=callback(row)).json()["RspCode"] == "00"
+    saved = order(sessions)
+    assert saved.status == "review" and saved.paid_at and saved.gateway_txn_no and not receipts
+    return saved, f"/admin/orders/{row.id}/resolve", _review_form(client)
+
+
+def test_review_preserves_active_plan_and_schedules_paid_order_once(business, reviewed_order):
+    from app.features.administration.audit import AdminAuditEntry
+
+    client, sessions, receipts = business
+    row, path, data = reviewed_order
+    with sessions() as db:
+        expires = db.get(User, row.user_id).plan_expires_at
+    page = client.get("/billing/vnpay/return", params=callback(row))
+    assert "Đã ghi nhận thanh toán" in page.text and "không cần thanh toán lại" in page.text
+    assert order(sessions).status == "review" and not receipts
+    for _ in range(2):
+        result = client.post(path, data=data)
+        assert result.status_code == 303 and result.headers["location"] == "/admin/orders"
+    assert client.get("/billing/vnpay/ipn", params=callback(row)).json()["RspCode"] == "02"
+    assert len(receipts) == 1 and receipts[0][0] == USER_EMAIL and receipts[0][1].scheduled
+    assert receipts[0][1].amount == row.amount_vnd
+    audit_page = client.get("/admin/audit")
+    assert "Xử lý đơn đã thanh toán" in audit_page.text and data["reason"] in audit_page.text
+    with sessions() as db:
+        saved = db.get(Order, row.id)
+        assert saved.status == "paid" and saved.paid_at == row.paid_at and saved.gateway_txn_no == row.gateway_txn_no
+        assert saved.user.plan.code == "standard" and saved.user.plan_expires_at == expires
+        assert saved.change.starts_at == expires and saved.change.activated_at is None
+        entry = db.query(AdminAuditEntry).filter_by(action="order_review").one()
+        assert entry.actor_id == db.query(User).filter_by(email=ADMIN_EMAIL).one().id
+        assert entry.subject_id == row.id and entry.before["status"] == "review"
+        assert entry.after["reason"] == data["reason"] and entry.after["status"] == "paid"
+        saved.user.plan_expires_at = saved.change.starts_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+        billing.run_maintenance(db)
+        billing.run_maintenance(db)
+    with sessions() as db:
+        user = db.get(User, row.user_id)
+        assert user.plan.code == "basic" and db.get(Order, row.id).change.activated_at
+        assert utcnow() + timedelta(days=89) < user.plan_expires_at <= utcnow() + timedelta(days=90)
+
+
+def test_review_rejects_bad_requests_and_duplicate_checkout(business, reviewed_order):
+    client, sessions, receipts = business
+    row, path, data = reviewed_order
+    assert client.post(path, data={**data, "csrf_token": ""}).status_code == 403
+    assert client.post(path, data=data, headers={"Origin": "https://other.invalid"}).status_code == 403
+    for invalid in [{"confirm": ""}, {"reason": "  a  "}, {"reason": "a" * 251}]:
+        assert client.post(path, data={**data, **invalid}).status_code == 303
+    login(client)
+    assert client.post(path, data=data).status_code == 403
+    new = client.post("/billing/checkout", data={"plan_code": "standard", "months": 1})
+    assert new.headers["location"] == "/dashboard#orders" and "không thanh toán lại" in client.get("/dashboard").text
+    assert order(sessions).id == row.id and order(sessions).status == "review" and not receipts
+
+
+def test_review_requires_gateway_confirmation(business, reviewed_order):
+    client, sessions, receipts = business
+    row, path, data = reviewed_order
+    for status, paid_at, txn in [("pending", None, None), ("failed", None, None),
+                                 ("review", None, row.gateway_txn_no), ("review", row.paid_at, "")]:
+        with sessions() as db:
+            saved = db.get(Order, row.id)
+            saved.status, saved.paid_at, saved.gateway_txn_no = status, paid_at, txn
+            db.commit()
+        assert client.post(path, data=data).status_code == 303
+        assert order(sessions).status == status and not receipts
+
+
+def test_review_expired_plan_activates_once_and_rolls_back_with_audit(business, reviewed_order):
+    from sqlalchemy import event
+    from app.features.administration.audit import AdminAuditEntry
+
+    client, sessions, receipts = business
+    row, path, data = reviewed_order
+    with sessions() as db:
+        db.get(User, row.user_id).plan_expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+
+    def interrupt(session, *args):
+        if any(isinstance(item, AdminAuditEntry) for item in session.new):
+            raise RuntimeError("audit interrupted")
+
+    event.listen(sessions, "before_flush", interrupt)
+    try:
+        with pytest.raises(RuntimeError, match="audit interrupted"):
+            client.post(path, data=data)
+    finally:
+        event.remove(sessions, "before_flush", interrupt)
+    with sessions() as db:
+        assert db.get(Order, row.id).status == "review" and db.get(User, row.user_id).plan.code == "standard"
+        assert not db.query(AdminAuditEntry).filter_by(action="order_review").count() and not receipts
+    for _ in range(2):
+        assert client.post(path, data=data).status_code == 303
+    with sessions() as db:
+        user = db.get(User, row.user_id)
+        assert db.get(Order, row.id).status == "paid" and user.plan.code == "basic"
+        assert utcnow() + timedelta(days=89) < user.plan_expires_at <= utcnow() + timedelta(days=90)
+        assert len(receipts) == 1 and not receipts[0][1].scheduled
+
+
+def test_review_keeps_existing_schedule_and_old_review_visible(business, reviewed_order):
+    from app.core.models import PlanChange
+
+    client, sessions, receipts = business
+    row, path, data = reviewed_order
+    with sessions() as db:
+        user = db.get(User, row.user_id)
+        future = Order(user_id=row.user_id, plan_id=row.plan_id, months=1, amount_vnd=39_000, status="paid",
+                       txn_ref="SCHEDULED-OLD-ORDER", paid_at=utcnow(), gateway_txn_no="different")
+        future.change = PlanChange(previous_plan_id=user.plan_id, timing="expiry", terms_version="switch-1",
+                                   starts_at=user.plan_expires_at)
+        db.add(future)
+        db.add_all(Order(user_id=row.user_id, plan_id=row.plan_id, months=1, amount_vnd=39_000,
+                         status="failed", txn_ref=f"recent-{index}") for index in range(200))
+        db.commit()
+    assert row.txn_ref in client.get("/admin/orders").text
+    assert client.post(path, data=data).status_code == 303
+    with sessions() as db:
+        assert db.get(Order, row.id).status == "review" and not receipts
+        assert billing.scheduled_change(db, row.user_id).order_id == future.id
+    client.cookies.clear()
+    login(client)
+    for url in ("/dashboard", "/files"):
+        page = client.get(url).text
+        assert row.txn_ref in page and "SCHEDULED-OLD-ORDER" in page
+        assert "recent-199" in page and "recent-100" not in page
 
 
 def test_amount_and_signature_tampering_never_upgrades(business):

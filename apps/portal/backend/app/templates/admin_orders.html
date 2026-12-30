@@ -9,7 +9,20 @@
   <tbody>
   {% for o in orders %}
     <tr><td>{{ o.txn_ref }}</td><td>{{ o.user.email }}</td><td>{{ o.plan.name }} · {{ o.months }} tháng</td><td>{{ o.amount_vnd|vnd }}</td>
-        <td><span class="tag {{ o.status }}">{{ o.status }}</span></td><td>{{ o.gateway_txn_no or '—' }}</td>
+        <td><span class="tag {{ o.status }}">{{ "Cần đối soát" if o.status == "review" else o.status }}</span>
+          {% if o.status == "review" %}
+          <details>
+            <summary>Xử lý đơn</summary>
+            <form method="post" action="/admin/orders/{{ o.id }}/resolve">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <p>Gói đã mua sẽ bắt đầu sau khi gói hiện tại hết hạn hoặc ngay nếu chưa có gói trả phí.</p>
+              <label>Lý do xử lý <input name="reason" required minlength="5" maxlength="250"></label>
+              <label><input type="checkbox" required name="confirm" value="resolve-1"> Tôi đã đối chiếu giao dịch thành công trên VNPay.</label>
+              <button type="submit" class="btn small">Xác nhận xử lý</button>
+            </form>
+          </details>
+          {% endif %}
+        </td><td>{{ o.gateway_txn_no or '—' }}</td>
         <td>{{ o.created_at|dt }}</td><td>{{ o.paid_at|dt }}</td></tr>
   {% else %}<tr><td colspan="8" class="muted">Chưa có đơn hàng.</td></tr>
   {% endfor %}

@@ -1,6 +1,6 @@
 from test_native_storage import env, upload
 from app.core.models import User
-from app.features.storage.native_models import UploadSession
+from app.features.billing.benefit_routes import router as benefits_router
 from app.features.storage.capacity import pool_usage
 
 
@@ -10,11 +10,36 @@ def test_global_pool_counts_pending_across_owners(env,monkeypatch):
     r=client.post("/api/uploads",json={"name":"first","size":7})
     assert r.status_code==201
     client.headers["x-test-user"]="2"
-    assert client.post("/api/uploads",json={"name":"second","size":4}).status_code==507
+    rejected = client.post("/api/uploads", json={"name": "second", "size": 4})
+    assert rejected.status_code == 507
+    assert "không đủ dung lượng" in rejected.json()["detail"]
+    assert "thử nghiệm" not in rejected.json()["detail"]
     client.headers["x-test-user"]="1"
     assert client.delete("/api/uploads/"+r.json()["id"]).status_code==200
     client.headers["x-test-user"]="2"
     assert client.post("/api/uploads",json={"name":"second","size":4}).status_code==201
+
+
+def test_plan_benefits_keep_pool_information_for_admin_only(env, monkeypatch):
+    client, factory = env
+    client.app.include_router(benefits_router)
+    limit = 20 * 1024**3
+    monkeypatch.setenv("STORAGE_POOL_LIMIT_BYTES", str(limit))
+    for user_id in ("", "1"):
+        response = client.get("/api/plan-benefits", headers={"x-test-user": user_id})
+        assert response.status_code == 200
+        result = response.json()
+        assert result["current"]["code"] == "free"
+        assert result["plans"]["premium"]["team_space"] is True
+        assert "deployment" not in result
+        assert result["capacity"] is None
+    with factory() as db:
+        db.get(User, 1).role = "admin"
+        db.commit()
+    admin = client.get("/api/plan-benefits").json()
+    assert admin["capacity"]["pool_limit_bytes"] == limit
+    assert admin["capacity"]["available_bytes"] == limit
+    assert "warning" not in admin["capacity"]
 
 
 def test_trash_does_not_release_pool(env,monkeypatch):

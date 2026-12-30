@@ -11,7 +11,7 @@ const timestamp = new Intl.DateTimeFormat("vi-VN", {
 export function AuditLogPage({ audit }: { audit?: AdminAuditData | null }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageHeading title="Nhật ký quản trị" description="Xem lịch sử khóa tài khoản, cấp gói và đổi giá." />
+      <PageHeading title="Nhật ký quản trị" description="Theo dõi thay đổi tài khoản, gói dịch vụ và kết quả xử lý đơn hàng." />
       {!audit?.entries.length ? (
         <EmptyState title="Chưa có thao tác được ghi nhận" description="Nhật ký sẽ xuất hiện sau khi quản trị viên thực hiện một thao tác được theo dõi." />
       ) : (
@@ -37,7 +37,7 @@ export function AuditLogPage({ audit }: { audit?: AdminAuditData | null }) {
                     <TableCell>{entry.action}</TableCell>
                     <TableCell>{entry.subject}</TableCell>
                     <TableCell>{entry.before}</TableCell>
-                    <TableCell>{entry.after}</TableCell>
+                    <TableCell className="min-w-44 max-w-80 whitespace-normal [overflow-wrap:anywhere]">{entry.after}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

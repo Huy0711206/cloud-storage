@@ -5,7 +5,7 @@ from app.core.models import Order, User, utcnow
 log = logging.getLogger("portal.services")
 
 from app.features.payments import vnpay
-from app.features.billing.service import activate_plan, scheduled_change
+from app.features.billing.service import activate_plan, record_receipt, scheduled_change
 
 def process_payment(db: Session, params: dict, *, display_only=False) -> tuple[str, str, Order | None, bool]:
     """Xử lý kết quả VNPay (Return URL hoặc IPN). Idempotent: gọi nhiều lần không cộng gói nhiều lần.
@@ -65,6 +65,7 @@ def settle_verified(db, params, *, display_only=False):
         activate_plan(db, user, order.plan, order.months, commit=False)
         if change:
             change.activated_at = utcnow()
+    record_receipt(db, order)
     db.commit()
     return "00", "Confirm Success", order, True
 

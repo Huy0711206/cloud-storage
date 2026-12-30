@@ -28,7 +28,7 @@ import { EmptyState, money, quota } from "@/shared/ui"
 import type { PageData, Plan } from "@/shared/types"
 import "@/styles/landing.css"
 import "@/styles/landing-home.css"
-import {usePlanBenefits,benefitsFor,planDescription,PlanFeatureList,PlanComparison,PlanCapacityNotice} from "@/features/billing/benefits"
+import {usePlanBenefits,benefitsFor,planDescription,PlanFeatureList,PlanComparison} from "@/features/billing/benefits"
 
 export function LandingPage({ data }: { data: PageData }) {
   const {plans:benefits}=usePlanBenefits()
@@ -112,7 +112,7 @@ export function LandingPage({ data }: { data: PageData }) {
           <div className="preview-public-hero-actions">
             <Button size="lg" asChild>
               <a href={destination}>
-                {data.user ? "Mở không gian của tôi" : "Dùng thử ngay"}
+                {data.user ? "Mở không gian của tôi" : "Bắt đầu miễn phí"}
               </a>
             </Button>
             <Button size="lg" variant="outline" asChild>
@@ -153,7 +153,6 @@ export function LandingPage({ data }: { data: PageData }) {
           <Badge variant="outline">12 tháng, thanh toán 10 tháng</Badge>
         </div>
 
-        <PlanCapacityNotice/>
         <div className="period-select" role="group" aria-label="Kỳ thanh toán">
           {[1,3,12].map(period=><button type="button" key={period} aria-pressed={months===period} onClick={()=>setMonths(period)}>{period} tháng</button>)}
         </div>
@@ -199,10 +198,9 @@ function SearchExample() {
   return (
     <section className="cb-discovery" aria-labelledby="sample-title">
       <div className="cb-discovery-copy">
-        <span>Thử CloudBox</span>
+        <span>Tìm kiếm tệp</span>
         <h2 id="sample-title">Nhớ tên tệp, quên thư mục?</h2>
-        <p>Chọn <button type="button" aria-label="Tìm thử Đà Lạt" onClick={()=>{setQuery("Đà Lạt");setFilter("Tất cả")}}>Đà Lạt</button> rồi lọc theo PDF để tìm lịch trình chuyến đi.</p>
-        <small>Bạn đang thử trên tệp mẫu. Không cần đăng nhập.</small>
+        <p>Chọn <button type="button" aria-label="Tìm Đà Lạt" onClick={()=>{setQuery("Đà Lạt");setFilter("Tất cả")}}>Đà Lạt</button> rồi lọc theo PDF để tìm lịch trình chuyến đi.</p>
       </div>
       <div className="cb-sample">
         <label className="cb-sample-search">
@@ -290,7 +288,7 @@ function PublicPlan({ plan, data, months }: { plan: Plan; data: PageData; months
       </CardContent>
       <CardFooter>
         <Button variant="plan-outline" className="w-full" asChild>
-          <a href={destination}>{data.user ? "Quản lý gói" : free ? "Dùng thử ngay" : "Tạo tài khoản"}</a>
+          <a href={destination}>{data.user ? "Quản lý gói" : free ? "Bắt đầu miễn phí" : "Tạo tài khoản"}</a>
         </Button>
       </CardFooter>
     </Card>

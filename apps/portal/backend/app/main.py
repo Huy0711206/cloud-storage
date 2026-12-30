@@ -43,6 +43,7 @@ def _maintenance_loop() -> None:
                 from .features.storage.quota_policy import run_quota_policy
                 run_quota_policy(db)
                 services.send_billing_notices(db)
+                services.retry_receipts(db.get_bind())
                 from .features.authentication.otp import purge_expired
                 from .features.storage.native_service import owner_lock, expire_uploads, collect_garbage
                 from .features.storage.native_models import UploadSession

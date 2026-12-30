@@ -41,13 +41,13 @@ export function AdminStorageCapacity() {
   const { database, budget, storage, objects } = report
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-      <Notice kind={budget.status === "ok" || budget.status === "unlimited" ? "info" : "error"} title="Ngân sách lưu trữ chung">
-        {budget.status === "unavailable" ? <p>Chưa đọc được số liệu ngân sách.</p> : <>
+      <Notice kind={budget.status === "ok" || budget.status === "unlimited" ? "info" : "error"} title="Dung lượng toàn hệ thống">
+        {budget.status === "unavailable" ? <p>Chưa đọc được dung lượng.</p> : <>
           <p>Đã dùng {bytes(budget.used_bytes)} · Đang giữ chỗ {bytes(budget.reserved_bytes)}</p>
-          <p>Hạn mức từng tài khoản theo gói. Tổng tệp, phiên bản và thùng rác của mọi tài khoản dùng chung mức trần này.</p>
+          <p>Đã tính tệp, phiên bản và thùng rác của tất cả tài khoản.</p>
           {budget.available_bytes === null ? <p>Chưa đặt giới hạn tổng.</p> : <p>Còn {bytes(budget.available_bytes)} trong tổng {bytes(budget.pool_limit_bytes)}.</p>}
-          {budget.status === "low" && <p>Ngân sách gần đầy.</p>}
-          {budget.status === "full" && <p>Đã hết ngân sách lưu trữ.</p>}
+          {budget.status === "low" && <p>Kho lưu trữ sắp đầy.</p>}
+          {budget.status === "full" && <p>Kho lưu trữ đã đầy.</p>}
         </>}
       </Notice>
       <Notice kind={storage.status === "ok" && database === "ok" && objects?.status !== "unavailable" ? "info" : "error"} title={objects ? "Kho tệp và ổ tạm trên máy chủ" : "Ổ lưu trữ Portal"}>

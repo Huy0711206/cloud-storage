@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.models import User
 from app.shared.csrf import ensure_token
-from .routes import StorageRoute,storage_user,same_origin,download_node
+from .routes import PurgeBody,StorageRoute,storage_user,same_origin,download_node
 from . import native_service as s,team_service as teams,request_service as requests
 from .preview import preview_response
 from .team_activity import list_activity
@@ -68,6 +68,14 @@ def change(team_id:str,node_id:str,body:ChangeBody,db:Session=Depends(get_db),us
 def trash(team_id:str,node_id:str,db:Session=Depends(get_db),user:User=Depends(storage_user)):return teams.team_trash(db,user,team_id,node_id)
 @router.post('/api/teams/{team_id}/files/{node_id}/restore')
 def restore(team_id:str,node_id:str,db:Session=Depends(get_db),user:User=Depends(storage_user)):return teams.team_trash(db,user,team_id,node_id,True)
+
+
+@router.delete("/api/teams/{team_id}/files/{node_id}")
+def purge(team_id: str, node_id: str, body: PurgeBody, db: Session = Depends(get_db),
+          user: User = Depends(storage_user)):
+    return s.purge_node(db, user, node_id, body.confirm_id, team_id=team_id)
+
+
 @router.get("/api/teams/{team_id}/activity")
 def activity(team_id: str, before: int | None = Query(None, ge=1, le=2**31-1),
              db: Session = Depends(get_db), user: User = Depends(storage_user)):

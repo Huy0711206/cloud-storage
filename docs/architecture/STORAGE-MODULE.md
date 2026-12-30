@@ -40,6 +40,12 @@ Chunk kiểm tra offset/kích thước, ghi và fsync trước commit. Nếu met
 
 Database và filesystem không cùng ACID. Nếu commit trả lỗi nhưng kết quả chưa chắc chắn, giữ nội dung có thể đã được tham chiếu. Khôi phục chỉ xóa bản sao lỗi khi chứng minh không có FileNode/FileVersion tham chiếu. Nếu DB không dùng được để chứng minh, ưu tiên giữ blob; có thể cần kiểm tra blob không được tham chiếu sau sự cố hạ tầng. Không tự quét/xóa dữ liệu người dùng trong đợt này.
 
+### Xóa vĩnh viễn trong nhóm
+
+Chỉ chủ nhóm đang có quyền ghi mới được gọi `DELETE /api/teams/{team_id}/files/{node_id}`. Máy chủ kiểm tra Origin, tài khoản, phạm vi nhóm, `confirm_id` và trạng thái gốc trong thùng rác. Khi xóa thư mục, mục đã đưa vào thùng rác độc lập vẫn được giữ để khôi phục riêng. Cùng giao dịch sẽ hủy lượt tải thay thế đang giữ chỗ, xóa phiên bản liên quan, ghi hoạt động và đưa dữ liệu cần dọn vào `storage_garbage`.
+
+Kiểm tra hạn mức chủ và hệ thống sau khi chốt giao dịch. `cleanup_pending` chỉ phản ánh các đối tượng của lần xóa này. Khi kho tạm lỗi, tác vụ bảo trì tiếp tục dọn. Nếu có bất thường, ngừng nhận yêu cầu xóa và giữ hàng đợi để đối chiếu trước khi khôi phục phiên bản ứng dụng tương thích. Quay lui mã nguồn không phục hồi tệp đã xóa.
+
 ## Caller đã kiểm kê
 
 | Đường gọi | Xử lý sau thay đổi |

@@ -50,7 +50,7 @@ class Order(Base):
     plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"))
     months: Mapped[int] = mapped_column(Integer)
     amount_vnd: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | paid | failed
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | review | paid | failed
     txn_ref: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     change: Mapped["PlanChange | None"] = relationship(back_populates="order")
     gateway_txn_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -59,6 +59,22 @@ class Order(Base):
 
     user: Mapped[User] = relationship()
     plan: Mapped[Plan] = relationship()
+
+class ReceiptDelivery(Base):
+    """One delivery per settled order. No mailbox address or payment credentials here."""
+    __tablename__ = "receipt_deliveries"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    plan_name: Mapped[str] = mapped_column(String(60))
+    quota_gb: Mapped[int] = mapped_column(Integer)
+    scheduled: Mapped[bool] = mapped_column(Boolean)
+    effective_at: Mapped[datetime] = mapped_column(DateTime)
+    sandbox: Mapped[bool] = mapped_column(Boolean)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    order: Mapped[Order] = relationship()
+
 
 class WebSession(Base):
     __tablename__ = "web_sessions"

@@ -34,6 +34,10 @@
 
 <section>
   <h2>Nâng cấp / gia hạn</h2>
+  {% set reviewing = orders|selectattr('status', 'equalto', 'review')|list %}
+  {% set scheduled = orders|selectattr('status', 'equalto', 'paid')|selectattr('change')|selectattr('change.starts_at')|rejectattr('change.activated_at')|list %}
+  {% if scheduled %}<p role="status">{{ scheduled[0].plan.name }} sẽ được kích hoạt từ {{ scheduled[0].change.starts_at|dt }}.</p>{% endif %}
+  {% if reviewing %}<p role="status">Đã ghi nhận thanh toán. Đơn đang được đối soát. Vui lòng không thanh toán lại.</p>{% endif %}
   <div class="grid plans">
     {% for p in plans if p.price_vnd > 0 %}
     <form class="card plan {{ 'featured' if p.code == 'standard' }}" method="post" action="/billing/checkout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -46,7 +50,7 @@
           <option value="{{ m }}">{{ m }} tháng – {{ (p.price_vnd * billed)|vnd }}{{ ' (tặng 2 tháng)' if m == 12 }}</option>
         {% endfor %}
       </select>
-      <button class="btn" type="submit">{{ 'Gia hạn' if user.plan_id == p.id else 'Thanh toán VNPay' }}</button>
+      <button class="btn" type="submit" {% if reviewing or scheduled %}disabled{% endif %}>{{ 'Gia hạn' if user.plan_id == p.id else 'Thanh toán VNPay' }}</button>
     </form>
     {% endfor %}
   </div>
@@ -61,7 +65,7 @@
     <tbody>
     {% for o in orders %}
       <tr><td>{{ o.txn_ref }}</td><td>{{ o.plan.name }}</td><td>{{ o.months }} tháng</td><td>{{ o.amount_vnd|vnd }}</td>
-          <td><span class="tag {{ o.status }}">{{ {'paid': 'Đã thanh toán', 'pending': 'Chờ thanh toán', 'failed': 'Thất bại'}[o.status] }}</span></td>
+          <td><span class="tag {{ o.status }}">{{ {'paid': 'Đã thanh toán', 'pending': 'Chờ thanh toán', 'failed': 'Thất bại', 'review': 'Cần đối soát'}[o.status] }}</span></td>
           <td>{{ o.created_at|dt }}</td></tr>
     {% endfor %}
     </tbody>

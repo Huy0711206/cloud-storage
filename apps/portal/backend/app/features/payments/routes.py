@@ -3,36 +3,13 @@ from ipaddress import ip_address
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from app.core.config import SANDBOX_HOSTS, settings
-from app.shared.receipt import Receipt
 from app.core.database import get_db
 from app.core.models import Order
-from app.shared import mailer as emailer
+from app.features.billing.service import queue_receipt
 from app.shared.http import dt, render, require_admin, flash
 from app.features.payments import service as payment_services
 
 router = APIRouter(prefix='/billing')
-
-def _queue_receipt(background, order):
-    # Resolve ORM relationships before the request session closes.
-    scheduled = order.change and order.change.starts_at and not order.change.activated_at
-    receipt = Receipt(
-        name=order.user.full_name, reference=order.txn_ref, plan=order.plan.name,
-        quota_gb=order.plan.quota_gb, months=order.months, amount=order.amount_vnd,
-        paid_at=dt(order.paid_at), scheduled=bool(scheduled),
-        effective_date=dt(order.change.starts_at if scheduled else order.user.plan_expires_at),
-        sandbox=settings.vnpay_pay_url in SANDBOX_HOSTS,
-    )
-    background.add_task(_send_receipt, order.id, emailer.send_receipt, order.user.email, receipt)
-
-
-def _send_receipt(order_id, deliver, *args):
-    try:
-        deliver(*args)
-    except emailer.MailDeliveryError:
-        import logging
-        logging.getLogger(__name__).warning("Payment receipt failed for order %s", order_id)
-
 
 def _callback_params(request: Request) -> dict[str, str]:
     """Reject ambiguous VNPay fields before verifying either callback."""
@@ -56,7 +33,11 @@ def vnpay_return(request: Request, background: BackgroundTasks, db: Session = De
     if order is None or code in ("01", "04"):
         return render(request, "message.html", None, status_code=400, title="Giao dịch không hợp lệ",
                       text="Không tìm thấy đơn hàng khớp với giao dịch này.", kind="error")
-    if order.status in ("pending", "review"):
+    if order.status == "review":
+        return render(request, "message.html", None, title="Đã ghi nhận thanh toán",
+                      text="CloudBox đang kiểm tra lịch kích hoạt gói. Bạn không cần thanh toán lại.",
+                      kind="info", link=("/dashboard#orders", "Xem đơn hàng"))
+    if order.status == "pending":
         return render(request, "message.html", None, title="Đang xác nhận giao dịch",
                       text="Hãy kiểm tra lịch sử đơn hàng trước khi thanh toán lại.",
                       kind="info", link=("/dashboard#orders", "Xem đơn hàng"))
@@ -79,7 +60,7 @@ def vnpay_ipn(request: Request, background: BackgroundTasks, db: Session = Depen
     """VNPay gọi máy chủ-tới-máy chủ để xác nhận kết quả. Cần địa chỉ công khai (ví dụ qua ngrok)."""
     code, message, order, newly_paid = payment_services.process_payment(db, _callback_params(request))
     if newly_paid:
-        _queue_receipt(background, order)
+        queue_receipt(background, db, order)
     return JSONResponse({"RspCode": code, "Message": message})
 
 
@@ -107,10 +88,12 @@ def reconcile(order_id: int, request: Request, background: BackgroundTasks,
             db.expire_all()
             _, _, confirmed, paid = payment_services.settle_verified(db, data)
             if paid:
-                _queue_receipt(background, confirmed)
+                queue_receipt(background, db, confirmed)
                 flash(request, "Đã đối soát và xác nhận thanh toán.", "success")
+            elif confirmed and confirmed.status == "review":
+                flash(request, "Đã ghi nhận thanh toán. Hãy kiểm tra và xử lý lịch kích hoạt gói.", "info")
             else:
                 flash(request, "Hãy kiểm tra lại trạng thái đơn.", "error")
         except (httpx.HTTPError, ValueError):
-            flash(request, "Chưa xác nhận được kết quả từ VNPay Sandbox.", "error")
+            flash(request, "Chưa xác nhận được kết quả từ VNPay.", "error")
     return RedirectResponse("/admin/orders", status_code=303)
